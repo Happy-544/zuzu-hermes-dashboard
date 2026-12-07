@@ -3,10 +3,11 @@
 After each chat or voice turn the page sends the exchange here. Zuzu picks out lasting facts
 about you (people, preferences, routines, dates, places, work, goals), then adds new memories,
 updates ones that changed, merges duplicates and links related notes with [[Title]] and #tags.
-Gemini does the reading when a key is set; simple English/Arabic patterns cover the rest.
+The selected Venice brain reads turns when Google is Live-only; local patterns cover failures.
 Secrets (passwords, codes, card or account numbers) are never stored.
 """
 import json
+import os
 import re
 import threading
 import time
@@ -115,6 +116,25 @@ def _gemini(prompt):
     return json.loads("".join(p.get("text", "") for p in parts) or "{}")
 
 
+def _selected_text_model(prompt):
+    """Use the selected Venice brain for memory when Google is Live-only."""
+    selected = workspace.effective_model_settings()
+    if selected["provider"] != "venice" or not os.environ.get("VENICE_API_KEY"):
+        return None
+    events = runtime.run_provider(prompt, "Return only valid JSON, without markdown.",
+                                  "venice", selected["model"], selected.get("apiBase"), stream=False)
+    parts = []
+    for event in events:
+        if event.get("t") == "error":
+            return None
+        if event.get("t") == "delta":
+            parts.append(event.get("text", ""))
+    raw = "".join(parts).strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    return json.loads(raw) if raw else None
+
+
 def ai_ops(user_text, assistant_text, memories):
     known = "\n".join(f"- id={m['id']} | {m['label']} | {m['value'][:180].replace(chr(10), ' ')}" for m in memories[-60:]) or "(none yet)"
     prompt = (
@@ -131,7 +151,8 @@ def ai_ops(user_text, assistant_text, memories):
         '"label": "2-5 word title", "value": "the fact", "tags": ["..."]}]} — at most 3 ops, or {"ops": []}.\n\n'
         f"EXISTING MEMORIES:\n{known}\n\nUSER SAID:\n{str(user_text)[:2000]}\n\nASSISTANT REPLIED:\n{str(assistant_text or '')[:1200]}"
     )
-    answer = _gemini(prompt)
+    answer = (_selected_text_model(prompt) if os.environ.get("ZUZU_GOOGLE_LIVE_ONLY") == "1"
+              else _gemini(prompt))
     if answer is None:
         return None
     ops = answer.get("ops") if isinstance(answer, dict) else answer

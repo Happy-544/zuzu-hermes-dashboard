@@ -20,8 +20,8 @@ if (-not (Test-Path -LiteralPath $config)) {
 Set-Location -LiteralPath $project
 do {
     $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-    Add-Content -LiteralPath $log -Value "[$stamp] starting JARVIS public tunnel"
-    & $ngrok http --config $config --inspect=false --url $publicUrl http://127.0.0.1:8731 *>> $log
+    Add-Content -LiteralPath $log -Value "[$stamp] starting Zuzu public tunnel"
+    & $ngrok http --config $config --inspect=false --url $publicUrl http://127.0.0.1:8740 *>> $log
     $exitCode = $LASTEXITCODE
     $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
     Add-Content -LiteralPath $log -Value "[$stamp] ngrok exited with code $exitCode"

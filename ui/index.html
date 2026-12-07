@@ -11,8 +11,9 @@
 <title>Zuzu · Hermes</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css?v=59">
-<link rel="stylesheet" href="models.css?v=1">
+<link rel="stylesheet" href="styles.css?v=60">
+<link rel="stylesheet" href="models.css?v=4">
+<link rel="stylesheet" href="avatar.css?v=3">
 </head>
 <body>
 <div class="grid-bg"></div>
@@ -59,7 +60,8 @@
       <button type="button" role="tab" data-sub="settings" data-view="activity">System health</button>
     </nav>
     <section class="view active" role="tabpanel" data-view-panel="chat">
-      <div class="view-head home-title"><div><h1>Zuzu</h1></div></div>
+      <div class="view-head home-title"><div><h1 id="activeAvatarName">Zuzu</h1></div><button id="privateConversationTop" class="secondary-btn" type="button" aria-pressed="false">Private session</button></div>
+      <div id="privateSessionNotice" class="private-session-notice" hidden>Private session · not saved in Zuzu or shared with Hermes memory. Tools are off. The selected AI provider still processes your messages and audio. <button id="endPrivateSession" type="button">End private session</button></div>
       <div class="cc-status" aria-label="Live status">
         <span class="cc-pill" id="ccPillState"><i></i><b>Ready</b></span>
         <span class="cc-pill" id="ccPillHermes"><i></i><b>Hermes</b><em>checking</em></span>
@@ -80,7 +82,7 @@
           <header><h3>Workspace</h3><button type="button" class="cc-link" data-view="projects">Manage</button></header>
           <label class="cc-field"><span>Project</span><select id="ccProject" aria-label="Active project"></select></label>
           <div class="cc-sessions" id="ccSessions">
-            <details class="conversation-nav" open><summary>Conversations</summary><button id="newConversation" type="button">+ New chat</button><div id="conversationList" aria-label="Saved conversations"></div></details>
+            <details class="conversation-nav" open><summary>Conversations</summary><button id="newConversation" type="button">+ New chat</button><button id="privateConversation" type="button" aria-pressed="false">Private session</button><div id="conversationList" aria-label="Saved conversations"></div></details>
           </div>
         </section>
         <section class="cc-card">
@@ -100,6 +102,7 @@
               <g class="spark-field"><circle cx="124" cy="160" r="3"/><circle cx="172" cy="115" r="2"/><circle cx="385" cy="130" r="3"/><circle cx="424" cy="229" r="2"/><circle cx="390" cy="384" r="3"/><circle cx="193" cy="411" r="2"/><circle cx="104" cy="301" r="2"/><circle cx="323" cy="92" r="2"/><circle cx="452" cy="326" r="2"/><circle cx="271" cy="432" r="3"/></g>
               <g class="signal-ellipses"><ellipse cx="228" cy="260" rx="14" ry="5"/><ellipse cx="260" cy="260" rx="18" ry="6"/><ellipse cx="292" cy="260" rx="14" ry="5"/></g>
             </svg>
+            <canvas id="avatarCanvas" width="520" height="520" role="img" aria-label="Animated dot portrait of Zuzu"></canvas>
             <div class="core-state"><div class="core-status"><strong id="stword">READY</strong><small id="strun"></small></div><div class="core-user" id="userText"></div><button id="mic" class="core-voice-btn" title="Voice input" aria-label="Start voice input">Zuzu Voice</button><div class="core-output" id="responseWrap"><span class="rtag core-hidden-tag" id="rtag" aria-hidden="true">IDLE</span><div class="rbody" id="response"><span class="rplaceholder"></span></div></div></div><div class="core-vision-box" id="coreVisionBox" hidden><div class="core-vision-head"><span id="visualMode">Vision idle</span><button id="flipCamera" type="button">Flip</button><button id="drawScreen" type="button" title="Draw on the laptop screen" hidden>Draw</button><button id="clearDrawing" type="button" title="Clear drawings on the laptop screen" hidden>Clear</button><button id="stopVisual" type="button">×</button></div><video id="visualPreview" playsinline autoplay muted></video><img id="visualImage" alt="Zuzu shared image preview" hidden><canvas id="drawCanvas" hidden></canvas><iframe id="visualFrame" title="Zuzu browser preview" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" hidden></iframe><div id="visualEmpty" class="vision-empty">Show laptop live screen, screenshot, picture, video, YouTube, browser, camera, or screen share.</div></div>
           </div>
           <div class="core-details"><span><i class="online"></i> Online</span><span id="core-model">Gemini</span></div><div class="core-visual-actions"><button id="dockCamera" type="button">Livestream</button><button id="dockScreen" type="button">Screen share</button><button id="dockLaptop" type="button">Laptop live</button><button id="dockImage" type="button">Screenshot</button><button id="dockVideo" type="button">Video / YouTube</button><button id="dockBrowser" type="button">Browser view</button></div>
@@ -108,13 +111,14 @@
       <section class="cc-card cc-live" aria-live="polite">
         <header><h3>Conversation</h3><span class="cc-hint">Voice for the headline, screen for the details</span></header>
         <div class="cc-turn cc-you" id="ccYouRow" hidden><b>You</b><p id="ccYou"></p></div>
-        <div class="cc-turn cc-zuzu" id="ccZuzuRow" hidden><b>Zuzu</b><p id="ccZuzu"></p></div>
+        <div class="cc-turn cc-zuzu" id="ccZuzuRow" hidden><b id="ccAssistantLabel">Zuzu</b><p id="ccZuzu"></p></div>
         <div class="cc-empty" id="ccLiveEmpty">Ask anything, pick a smart tool, or press <b>Zuzu Voice</b> to talk.</div>
       </section>
       <div id="chatHistory" class="chat-history glass" aria-label="Selected Hermes chat history"></div>
       <div class="composer glass">
         <textarea id="input" rows="2" spellcheck="false" aria-label="Message Zuzu" placeholder="Message Zuzu…"></textarea>
         <div id="chatAttachments" class="chat-attachments" hidden></div>
+        <button type="button" id="playReply" hidden>▶ اسمع الرد</button>
         <div class="composer-actions"><span class="tip" id="tip">Enter to send · Shift+Enter for a new line</span><label class="icon-btn attach-label" title="Attach files or images">Attach<input id="chatFileUpload" type="file" multiple accept="image/*,.pdf,.txt,.md,.csv,.json,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden></label><button id="mute" class="icon-btn on" title="Mute Zuzu speech" aria-label="Mute Zuzu speech">Sound</button><button id="micMute" class="icon-btn on" title="Mute microphone" aria-label="Mute microphone">Mute mic</button><button id="run" class="send-btn">Send</button></div>
       </div>
       </div>
@@ -231,12 +235,26 @@
     <section class="view" role="tabpanel" data-view-panel="models" hidden>
       <div class="view-head"><div><span class="kicker">Models</span><h1>Models</h1><p class="view-sub">Pick the conversation brain and voice engine separately — one model rarely does both tools and realtime audio well.</p></div><span class="runtime-badge">Hermes executes</span></div>
       <form id="modelForm" class="panel glass model-console">
-        <div class="form-note span2">Brain and voice are independent. The brain decides and acts; the voice speaks. They do not have to come from the same provider.</div>
-        <h2>Conversation brain</h2>
+      <div class="form-note span2">In Fast Hybrid, Gemini Live handles the conversation and the selected model runs through Hermes for actions. In the other modes, the selected model answers directly or through Hermes.</div>
+        <h2 id="brainHeading">Hermes action model</h2>
         <label>Provider<select id="providerSelect"></select></label><label>Model<select id="modelSelect"></select></label>
-        <label class="span2">Custom model<input id="customModel" placeholder="Optional model ID"></label>
+        <label class="span2" id="customModelWrap" hidden>Other model ID<input id="customModel" placeholder="Paste the provider's exact model ID"></label>
         <h2>Voice engine</h2>
-        <label class="span2">Engine<select id="voiceEngine"><option value="gemini-live">Gemini Live (realtime audio)</option><option value="local">Browser / local voice</option></select></label>
+        <label class="span2">Conversation audio<select id="voiceEngine"><option value="gemini-live">Gemini Live (Fast Hybrid only)</option><option value="local">Separate speech recognition + speech synthesis</option></select></label>
+        <p class="voice-route-summary span2" id="voiceRouteSummary" role="status"></p>
+        <label class="span2" data-live-voice>Gemini Live model<select id="liveModelChoice"><option value="gemini-3.1-flash-live-preview">Gemini 3.1 Flash Live Preview</option><option value="other">Other Live model ID…</option></select><input id="liveModelOther" placeholder="Exact Gemini Live model ID" hidden></label>
+        <label class="span2" data-live-voice>Gemini Live voice<select id="geminiVoiceChoice"><option>Kore</option><option>Aoede</option><option>Zephyr</option><option>Leda</option><option>Charon</option><option>Fenrir</option><option>Puck</option><option>other</option></select><input id="geminiVoiceOther" placeholder="Voice name" hidden></label>
+        <details class="span2 voice-backup" id="voiceBackupSettings"><summary>Backup and separate voice settings <small>Used only when Gemini Live is unavailable, or when separate audio is selected</small></summary><div class="voice-backup-grid">
+          <label>Speech to text<select id="sttProvider"><option value="auto">Automatic</option><option value="gemini">Gemini STT</option><option value="deepgram">Deepgram Nova 3 · Egyptian Arabic</option><option value="elevenlabs">ElevenLabs STT</option><option value="local">Local Whisper</option><option value="browser">Browser recognition</option></select></label>
+          <label>Text to speech<select id="ttsProvider"><option value="auto">Automatic</option><option value="gemini">Gemini TTS · Arabic</option><option value="elevenlabs">ElevenLabs TTS</option><option value="deepgram">Deepgram Flux · English voices</option><option value="kokoro">Kokoro local · English voices</option><option value="browser">Browser voice</option></select></label>
+          <label>Google STT model<input id="googleSttModel" list="googleSttModels" placeholder="Exact Google model ID"></label><label>Google TTS model<input id="googleTtsModel" list="googleTtsModels" placeholder="Exact Google TTS model ID"></label><datalist id="googleSttModels"></datalist><datalist id="googleTtsModels"></datalist><p class="form-note span2">STT listens and returns text. TTS reads text aloud. Live and Transcribe Live models belong to the Live API and cannot be used in these fields.</p><label>Kokoro voice<select id="kokoroVoice"><option>af_heart</option><option>af_bella</option><option>af_nicole</option><option>af_sky</option><option>af_sarah</option><option>bf_emma</option><option>bf_isabella</option><option value="other">Other voice ID…</option></select><input id="kokoroVoiceOther" placeholder="Kokoro voice ID" hidden></label>
+          <label>Deepgram voice<select id="deepgramVoice"><option value="flux-hannah-en">Hannah</option><option value="flux-brooke-en">Brooke</option><option value="flux-gemma-en">Gemma</option><option value="flux-haley-en">Haley</option><option value="flux-heather-en">Heather</option><option value="other">Other model ID…</option></select><input id="deepgramVoiceOther" placeholder="flux-voice-language" hidden></label>
+          <label>Deepgram expressivity<select id="deepgramExpressivity"><option value="-2">Calm -2</option><option value="-1">Calm -1</option><option value="0">Natural 0</option><option value="1">Animated +1</option><option value="2">Animated +2</option></select></label>
+          <label>ElevenLabs voice<select id="elevenVoiceChoice"><option value="21m00Tcm4TlvDq8ikWAM">Rachel</option><option value="other">Other voice ID…</option></select><input id="elevenVoice" placeholder="Voice ID from your account" hidden></label>
+          <label>Browser voice<select id="browserVoice"><option value="">Device default</option></select></label>
+          <label>Deepgram API key<input id="deepgramKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep current key"></label>
+          <p class="form-note">Deepgram Flux and Kokoro voices listed here are English. Gemini and ElevenLabs support Arabic.</p>
+        </div></details>
         <h2>Routing mode</h2>
         <label class="span2">Mode<select id="conversationMode"><option value="hybrid">Fast Hybrid — Gemini Live talks, Hermes acts</option><option value="hermes">Hermes Only — Hermes handles every turn</option><option value="direct">Direct Model — selected model only, no Hermes tools</option></select></label>
         <div class="form-note span2" id="modeDescription"></div>
@@ -245,7 +263,7 @@
         <div class="form-note span2">If the brain fails or runs out of credits, Zuzu tries these in order and shows which model answered.</div>
         <h2>This project's model</h2>
         <label>Project override<select id="projectProvider"></select></label><label>Project model<select id="projectModel"></select></label>
-        <div class="form-note span2">Leave on “inherit” to use the global brain. This applies only to the currently selected project.</div>
+        <div class="form-note span2">Inherit global uses the model selected above. A project override changes only this project's model; in Fast Hybrid it changes Hermes actions, not Gemini Live voice.</div>
         <h2>Provider settings <small>(keys stay on the server)</small></h2>
         <div id="providerSettings" class="provider-settings span2"></div>
         <div class="form-note span2">Endpoints and preferred models are saved on this computer. API keys are written server-side and are never returned to the browser or stored in the repository.</div>
@@ -456,7 +474,7 @@
 
     <section class="view" role="tabpanel" data-view-panel="studio" hidden>
       <div class="view-head"><div><span class="kicker">Create</span><h1>Media studio</h1><p class="view-sub">Upload files for Zuzu to use, or ask Hermes to create images and video.</p></div><label class="primary-btn upload-label">Upload file<input id="fileUpload" type="file" multiple hidden></label></div>
-      <div class="studio-grid"><article class="panel glass"><h2>Files & images</h2><p>Attach local material to the active project.</p><div id="uploadList" class="upload-list"></div></article><article class="panel glass"><h2>Create an image</h2><textarea id="imagePrompt" rows="4" placeholder="A walnut and blue-resin river table in a sunlit Dubai apartment, photo style…"></textarea><button class="primary-btn generate-btn" data-media="image">Create image</button><p class="form-note">Takes about 10 seconds. Uses your Gemini key.</p></article><article class="panel glass"><h2>Create a video</h2><textarea id="videoPrompt" rows="4" placeholder="Slow cinematic pan over an epoxy resin pour, golden light…"></textarea><button class="primary-btn generate-btn" data-media="video">Create video</button><p class="form-note">Takes 1–5 minutes; Zuzu announces it when ready. Video generation is billed by Google.</p><div id="mediaJobs" class="mk-list"></div></article></div>
+      <div class="studio-grid"><article class="panel glass"><h2>Files & images</h2><p>Attach local material to the active project.</p><div id="uploadList" class="upload-list"></div></article><article class="panel glass"><h2>Create an image</h2><label>Model<select id="imageModel"><option value="venice:chroma">Venice Chroma · from $0.01/image</option><option value="venice:lustify-v8">Venice Lustify V8 · from $0.01/image</option><option value="venice:z-image-turbo">Venice Z-Image Turbo · from $0.01/image</option><option value="other">Other model ID…</option></select></label><input id="imageOther" placeholder="provider:model-id" hidden><label>Aspect ratio<select id="imageAspect"><option>1:1</option><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option></select></label><label>Resolution<select id="imageResolution"><option>1K</option><option>2K</option><option>4K</option></select></label><textarea id="imagePrompt" rows="4" placeholder="Describe your image…"></textarea><input id="imageNegative" placeholder="Negative prompt (Venice only)"><p id="imagePrice" class="form-note">Estimated cost: $0.01</p><button class="primary-btn generate-btn" data-media="image">Create image</button></article><article class="panel glass"><h2>Create a video</h2><label>Model<select id="videoModel"><option value="venice:minimax-h3-max-turbo-text-to-video">MiniMax H3 Max Turbo · text to video · from $0.0225/s</option><option value="venice:minimax-h3-max-turbo-image-to-video">MiniMax H3 Max Turbo · image to video · from $0.0225/s</option><option value="venice:wan-2-7-enhanced-text-to-video">Wan 2.7 Enhanced · quote required</option><option value="other">Other model ID…</option></select></label><input id="videoOther" placeholder="provider:model-id" hidden><label>Duration (seconds)<input id="videoDuration" type="number" min="5" max="15" step="1" value="5"></label><label>Resolution<select id="videoResolution"><option>480P</option><option>768P</option><option>1080P</option></select></label><label>Aspect ratio<select id="videoAspect"><option>16:9</option><option>9:16</option><option>1:1</option></select></label><label>Starting image for image-to-video<input id="videoStartImage" type="file" accept="image/*"></label><label><input id="videoAudio" type="checkbox" checked> Generate audio</label><textarea id="videoPrompt" rows="4" placeholder="Describe your video…"></textarea><p id="videoPrice" class="form-note">Choose settings to see the total before starting.</p><button class="primary-btn generate-btn" data-media="video">Create video</button><div id="mediaJobs" class="mk-list"></div></article></div>
     </section>
 
     <section class="view" role="tabpanel" data-view-panel="calls" hidden>
@@ -467,7 +485,7 @@
 
     <section class="view" role="tabpanel" data-view-panel="settings" hidden>
       <div class="view-head"><div><span class="kicker">Personalize</span><h1>Agent settings</h1><p class="view-sub">How Zuzu sounds, behaves and what she is allowed to control.</p></div><div class="call-actions"><button id="signOut" class="secondary-btn" type="button">Sign out</button><button id="saveSettings" class="primary-btn">Save settings</button></div></div>
-      <div class="settings-grid"><article class="panel glass settings-form"><h2>Profile</h2><label>Name / profile<input id="profileName" placeholder="default"></label><label>Working folder<div class="inline-field"><input id="workdir" placeholder="C:\\Projects\\My project"><button id="useFolder" type="button" class="secondary-btn">Use folder</button></div></label><label>Zuzu persona<textarea id="personaText" rows="9" placeholder="How should Zuzu speak and behave?"></textarea></label></article><article class="panel glass"><h2>Device control</h2><div class="toggle-row"><div><b>Computer control</b><small>Allow Hermes browser and computer tools</small></div><input id="computerControl" type="checkbox"></div><div class="toggle-row"><div><b>Mobile control</b><small>Allow approved controls from the mobile dashboard</small></div><input id="mobileControl" type="checkbox"></div><h2 class="section-gap">Voice</h2><label>Live model<input id="liveModel" value="gemini-2.5-flash-native-audio-preview-12-2025"></label><label>Voice<select id="voiceSelect"><option>Kore</option><option>Aoede</option><option>Charon</option><option>Fenrir</option><option>Puck</option></select></label></article><article class="panel glass mobile-control-card"><h2>iPhone control</h2><p class="form-note">Maximum iPhone control from a web/PWA is Apple Shortcuts. Create one Shortcut named below, let it receive text input, then branch actions from that text: open apps, send messages you approve, set focus, start navigation, capture media, or run home automations.</p><label>Shortcut name<input id="shortcutName" value="Zuzu Control" placeholder="Zuzu Control"></label><label>Command for the Shortcut<textarea id="shortcutCommand" rows="3" placeholder="Open Maps and navigate home"></textarea></label><div class="mobile-presets"><button type="button" data-shortcut-command="Open WhatsApp">Open WhatsApp</button><button type="button" data-shortcut-command="Open Camera and take a photo">Camera action</button><button type="button" data-shortcut-command="Start navigation home">Navigate home</button><button type="button" data-shortcut-command="Run my smart home scene">Smart home</button></div><div class="mobile-control-actions"><button id="runShortcut" type="button" class="primary-btn">Run on iPhone</button><button id="installApp" type="button" class="secondary-btn">Installation help</button></div><small id="mobileCapability" class="form-note">Checking this device…</small></article></div>
+      <div class="settings-grid"><article class="panel glass settings-form"><h2>Profile</h2><label>Name / profile<input id="profileName" placeholder="default"></label><label>Working folder<div class="inline-field"><input id="workdir" placeholder="C:\\Projects\\My project"><button id="useFolder" type="button" class="secondary-btn">Use folder</button></div></label><label id="personaLabel">Zuzu personality<textarea id="personaText" rows="9" placeholder="Write this character's personality when ready"></textarea></label></article><article class="panel glass avatar-settings"><h2>Choose a face and voice</h2><p class="form-note">Two women and two men. Each face has its own default voice; you can change the voice in AI model and write the personality later.</p><label>Character name<input id="avatarDisplayName" maxlength="60" placeholder="Choose any name"></label><div id="avatarChoices" class="avatar-choices" role="group" aria-label="Choose Zuzu character"></div></article><article class="panel glass"><h2>Device control</h2><div class="toggle-row"><div><b>Computer control</b><small>Allow Hermes browser and computer tools</small></div><input id="computerControl" type="checkbox"></div><div class="toggle-row"><div><b>Mobile control</b><small>Allow approved controls from the mobile dashboard</small></div><input id="mobileControl" type="checkbox"></div><h2 class="section-gap">Voice</h2><div class="setting-voice-readout"><small>Gemini Live model</small><strong id="settingsVoiceModel">—</strong><small>Voice</small><strong id="settingsVoiceName">—</strong></div><p class="form-note">Change voice and model in AI Models. Gemini Live applies in Fast Hybrid mode.</p><button id="openVoiceModels" type="button" class="secondary-btn">Open AI Models</button></article><article class="panel glass mobile-control-card"><h2>iPhone control</h2><p class="form-note">Maximum iPhone control from a web/PWA is Apple Shortcuts. Create one Shortcut named below, let it receive text input, then branch actions from that text: open apps, send messages you approve, set focus, start navigation, capture media, or run home automations.</p><label>Shortcut name<input id="shortcutName" value="Zuzu Control" placeholder="Zuzu Control"></label><label>Command for the Shortcut<textarea id="shortcutCommand" rows="3" placeholder="Open Maps and navigate home"></textarea></label><div class="mobile-presets"><button type="button" data-shortcut-command="Open WhatsApp">Open WhatsApp</button><button type="button" data-shortcut-command="Open Camera and take a photo">Camera action</button><button type="button" data-shortcut-command="Start navigation home">Navigate home</button><button type="button" data-shortcut-command="Run my smart home scene">Smart home</button></div><div class="mobile-control-actions"><button id="runShortcut" type="button" class="primary-btn">Run on iPhone</button><button id="installApp" type="button" class="secondary-btn">Installation help</button></div><small id="mobileCapability" class="form-note">Checking this device…</small></article></div>
     </section>
 
     <section class="view" role="tabpanel" data-view-panel="activity" hidden>
@@ -480,7 +498,7 @@
 </div>
 
 <nav class="mobile-nav" role="tablist" aria-label="Mobile navigation"><button class="active" role="tab" data-group="home" aria-selected="true">Home</button><button role="tab" data-group="day" aria-selected="false">My day</button><button role="tab" data-group="work" aria-selected="false">Work</button><button role="tab" data-group="brain" aria-selected="false">Brain</button><button role="tab" data-group="tools" aria-selected="false">Tools</button><button role="tab" data-group="settings" aria-selected="false">Settings</button></nav>
-<button id="stopBtn" class="stop-btn" type="button" title="Stop everything Zuzu is doing (Esc)" aria-label="Stop" hidden>Stop <small>Esc</small></button>
+<div class="stop-controls"><button id="stopBtn" class="stop-btn" type="button" title="Stop voice only; Hermes tasks keep running" aria-label="Stop voice" hidden>Stop voice <small>Esc</small></button><button id="cancelTaskBtn" class="stop-btn" type="button" title="Cancel the running Hermes task; keep voice connected" hidden>Cancel task</button></div>
 <dialog id="editorDialog"><form method="dialog" id="editorForm"><div class="dialog-head"><h2 id="dialogTitle">Add</h2><button value="cancel" aria-label="Close">×</button></div><div id="dialogFields"></div><div class="dialog-actions"><button value="cancel" class="secondary-btn">Cancel</button><button id="dialogSave" value="default" class="primary-btn">Save</button></div></form></dialog>
 <dialog id="deleteConversationDialog" aria-labelledby="deleteConversationTitle"><form method="dialog"><h2 id="deleteConversationTitle">Delete conversation?</h2><p id="deleteConversationText"></p><div class="dialog-actions"><button value="cancel" class="secondary-btn" autofocus>Cancel</button><button value="delete" class="primary-btn">Delete conversation</button></div></form></dialog>
 <script src="live-bridge.js?v=59"></script>
@@ -547,9 +565,9 @@
   <div id="calmCrisis" class="calm-crisis" hidden role="alert"></div>
   <p class="calm-note">Zuzu is a supportive companion, not a licensed therapist. In an emergency call 999 (UAE) or 123 (Egypt).</p>
 </div>
-<script src="app.js?v=59"></script>
+<script src="avatar.js?v=7"></script>
+<script src="app.js?v=92"></script>
 <script src="calm.js?v=2"></script>
 <script src="creative.js?v=1"></script>
 </body>
 </html>
-

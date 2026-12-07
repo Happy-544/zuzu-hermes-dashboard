@@ -52,8 +52,10 @@ def _host_path(path):
     return path
 
 
-def gemini_api_key():
-    """Read the shared JARVIS Gemini key without copying or logging it."""
+def gemini_api_key(purpose="inference"):
+    """Read the Gemini key; optionally reserve Google usage for Live voice only."""
+    if os.environ.get("ZUZU_GOOGLE_LIVE_ONLY", "").strip().lower() in {"1", "true", "yes"} and purpose not in {"live", "speech"}:
+        return ""
     direct = os.environ.get("GEMINI_API_KEY", "").strip()
     if direct:
         return direct
@@ -315,28 +317,62 @@ def active_model():
     return f"Hermes via {provider} · {model}"
 
 
-def run_provider(message, system=None, provider=None, model=None, api_base=None):
+def run_provider(message, system=None, provider=None, model=None, api_base=None, *, history=(), stream=False):
     """Run OpenAI-compatible providers and Anthropic through their HTTP APIs."""
     started = _mono_ms(); selected_provider = (provider or PROVIDER).lower(); selected_model = (model or (_provider_model() if not provider else "")).strip()
     try:
         if selected_provider == "anthropic":
             base = (api_base or os.environ.get("ANTHROPIC_API_BASE") or (os.environ.get("JARVIS_API_BASE") if not provider else "") or "https://api.anthropic.com").rstrip("/")
-            body = {"model": selected_model, "max_tokens": 700, "messages": [{"role": "user", "content": message}]}
+            body = {"model": selected_model, "max_tokens": 700,
+                    "messages": list(history) + [{"role": "user", "content": message}]}
             if system: body["system"] = system
             req = urllib.request.Request(base + "/v1/messages", data=json.dumps(body).encode(), method="POST",
                 headers={"content-type": "application/json", "x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"})
             with urllib.request.urlopen(req, timeout=60) as response: payload = json.loads(response.read())
             text = "".join(x.get("text", "") for x in payload.get("content", []) if x.get("type") == "text").strip()
         else:
-            defaults = {"openai": "https://api.openai.com", "openrouter": "https://openrouter.ai/api", "venice": "https://api.venice.ai/api", "ollama": "http://127.0.0.1:11434"}
+            defaults = {"openai": "https://api.openai.com", "openrouter": "https://openrouter.ai/api", "venice": "https://api.venice.ai/api", "openuncensored": "https://api.openuncensored.com", "ollama": "http://127.0.0.1:11434"}
             base = (api_base or os.environ.get(f"{selected_provider.upper()}_API_BASE") or (os.environ.get("JARVIS_API_BASE") if not provider else "") or defaults[selected_provider]).rstrip("/")
-            messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": message}]
-            body = {"model": selected_model, "messages": messages, "stream": False}
+            messages = ([{"role": "system", "content": system}] if system else []) + list(history) + [{"role": "user", "content": message}]
+            body = {"model": selected_model, "messages": messages, "stream": stream}
+            if selected_provider == "venice":
+                body["venice_parameters"] = {"include_venice_system_prompt": False}
             headers = {"content-type": "application/json"}
             key = os.environ.get(f"{selected_provider.upper()}_API_KEY", "")
             if key: headers["authorization"] = "Bearer " + key
-            req = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(body).encode(), method="POST", headers=headers)
-            with urllib.request.urlopen(req, timeout=60) as response: payload = json.loads(response.read())
+            chat_path = "/chat/completions" if base.endswith("/v1") else "/v1/chat/completions"
+            req = urllib.request.Request(base + chat_path, data=json.dumps(body).encode(), method="POST", headers=headers)
+            with urllib.request.urlopen(req, timeout=60) as response:
+                if stream:
+                    pending = ""
+                    finished = False
+                    received = False
+                    for raw in response:
+                        line = raw.decode().strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            finished = True
+                            break
+                        packet = json.loads(data)
+                        if packet.get("error"):
+                            raise RuntimeError("provider stream failed")
+                        for choice in packet.get("choices", []):
+                            piece = choice.get("delta", {}).get("content") or ""
+                            pending += piece
+                            received |= bool(piece)
+                            while (boundary := re.search(r"[.!?؟](?:\s+)|\n+", pending)):
+                                yield dict(t="delta", text=pending[:boundary.end()])
+                                pending = pending[boundary.end():]
+                            finished |= bool(choice.get("finish_reason"))
+                    if not finished or not received:
+                        raise RuntimeError("incomplete provider stream")
+                    if pending:
+                        yield dict(t="delta", text=pending)
+                    yield dict(t="complete", session_id=None, ms=_mono_ms()-started)
+                    return
+                payload = json.loads(response.read())
             text = payload["choices"][0]["message"]["content"].strip()
         if not text: raise RuntimeError("provider returned no text")
         yield dict(t="status", model=selected_model, tools=len(hermes_tools_snapshot()), permission=PERMISSION, profile=PROFILE, runtime=selected_provider, session_id=None)

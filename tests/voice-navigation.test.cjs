@@ -5,6 +5,39 @@ const {VoiceResultQueue}=require('../ui/live-bridge.js');
 const script=fs.readFileSync(path.join(__dirname,'../ui/app.js'),'utf8');
 const origin={project_id:'home',chat_id:'a'},other={project_id:'home',chat_id:'b'};
 const noop=()=>{};
+test('normal phone speech interrupts Live playback within two audio buffers',()=>{
+  const ctx=vm.createContext({});
+  vm.runInContext(script.slice(script.indexOf('function liveBargeFrame('),script.indexOf('function useVoiceFallback(')),ctx);
+  assert.equal(ctx.liveBargeFrame(0.035,0),1);
+  assert.equal(ctx.liveBargeFrame(0.035,1),2);
+  assert.equal(ctx.liveBargeFrame(0.009,1),0);
+});
+test('speech continuing after barge-in remains captured across the old turn completion',()=>{
+  const ctx=vm.createContext({});
+  vm.runInContext(script.slice(script.indexOf('function liveBargeCaptureFrame('),script.indexOf('function liveAudioFrameMode(')),ctx);
+  let state={holdUntil:1900,active:true};
+  state=ctx.liveBargeCaptureFrame(1300,0.04,state.holdUntil,state.active);
+  assert.equal(state.holdUntil,2200);
+  assert.equal(state.active,true);
+  state=ctx.liveBargeCaptureFrame(2050,0.03,state.holdUntil,state.active);
+  assert.equal(state.holdUntil,2950);
+  assert.equal(state.active,true);
+  state=ctx.liveBargeCaptureFrame(3450,0,state.holdUntil,state.active);
+  assert.equal(state.active,false);
+});
+test('Live uploads speech and a short VAD tail, never continuous idle or muted audio',()=>{
+  const ctx=vm.createContext({});
+  vm.runInContext(script.slice(script.indexOf('function liveAudioFrameMode('),script.indexOf('let liveBridge=')),ctx);
+  const mode=ctx.liveAudioFrameMode;
+  assert.equal(mode(1000,0,false,false,false),'');
+  assert.equal(mode(1000,1500,false,false,false),'mic');
+  assert.equal(mode(1500,1500,false,false,false),'tail');
+  assert.equal(mode(1999,1500,false,false,false),'tail');
+  assert.equal(mode(2000,1500,false,false,false),'');
+  assert.equal(mode(1000,1500,true,false,false),'');
+  assert.equal(mode(1000,1500,false,true,false),'');
+  assert.equal(mode(1000,1500,false,false,true),'');
+});
 function state(){return {selectedProject:'home',selectedSession:'a',projects:[{id:'home',sessions:[{id:'a',name:'Original call'},{id:'b',name:'Other chat'}]}]};}
 function functions(ctx){
   vm.runInContext(script.slice(script.indexOf('function chatRef(){'),script.indexOf("$('#returnToVoiceChat').onclick")),ctx);
@@ -29,7 +62,7 @@ test('browsing another conversation preserves live socket, origin, partial trans
 });
 test('voice indicator names the original conversation and offers return only when browsing elsewhere',()=>{
   const elements={'#voiceConversation':{},'#voiceConversationName':{},'#returnToVoiceChat':{}};
-  const ctx=vm.createContext({WS:state(),liveChat:origin,convo:true,liveConnecting:false,voiceWanted:true,$:s=>elements[s]});
+  const ctx=vm.createContext({WS:state(),liveChat:origin,convo:true,liveConnecting:false,voiceWanted:true,privateMode:false,$:s=>elements[s]});
   functions(ctx);ctx.renderVoiceConversation();
   assert.equal(elements['#voiceConversationName'].textContent,'Voice · Original call');
   assert.equal(elements['#returnToVoiceChat'].hidden,true);
@@ -43,7 +76,8 @@ function transmissionHarness(voice=false){
   const ctx=vm.createContext({
     WS:{...state(),selectedSession:'b'},liveChat:origin,liveReady:!voice,liveUserTurn:'Original voice context',
     liveWs:{readyState:1,send:x=>sent.push(x)},WebSocket:{OPEN:1},convo:true,
-    dispatchReserved:false,running:false,log:noop,showToast:noop,handleLocalCommand:async()=>false,
+    dispatchReserved:false,running:false,privateMode:false,speechEpoch:0,lastUserTurn:'',pendingLiveAttachmentParts:[],voiceTurnSeq:0,
+    log:noop,showToast:noop,primeReplyAudio:noop,handleLocalCommand:async()=>false,
     maybeOpenRequestedBrowserPreview:()=>'',attachVisualContext:async x=>x,attachUploadedContext:x=>x,
     showView:noop,resetSteps:noop,watchPc:noop,rid:()=> 'test-run',setUserText:noop,setState:noop,setTag:noop,
     $:()=>({}),performance,setInterval:()=>1,clearInterval:noop,AbortController,TextDecoder,apiHeaders:x=>x,
@@ -78,8 +112,8 @@ test('local voice still routes and speaks in its original conversation while ano
 test('reconnect requests context for the original chat even when another chat is selected',async()=>{
   let request;
   const ctx=vm.createContext({
-    WS:{...state(),selectedSession:'b'},liveChat:origin,liveConnecting:false,liveReady:false,
-    liveConnectEpoch:0,voiceSaveQueue:Promise.resolve(),voiceResults:{resetDelivery:noop},
+    WS:{...state(),selectedSession:'b'},liveChat:origin,liveConnecting:false,liveReady:false,privateMode:false,
+    liveRoute:null,liveRouteFailure:"",liveConnectEpoch:0,voiceSaveQueue:Promise.resolve(),voiceResults:{resetDelivery:noop},
     player:null,speechSynth:null,renderVoiceConversation:noop,setState:noop,$:()=>null,
     apiHeaders:x=>x,clientDeviceContext:()=>({}),clientContextSystemText:()=>'',window:{},
     fetch:async(_url,options)=>{request=JSON.parse(options.body);return {ok:true,json:async()=>({})};},

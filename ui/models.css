@@ -12,3 +12,22 @@
 .provider-fields{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .model-console>.primary-btn{width:100%}
 @media(max-width:700px){.model-console{grid-template-columns:1fr;padding:14px;gap:13px}.model-console .span2,.model-console h2{grid-column:auto}.provider-fields{grid-template-columns:1fr}.provider-card{padding:10px}}
+.model-console [data-live-voice][hidden]{display:none!important}
+.voice-route-summary{margin:0;padding:12px 14px;border:1px solid rgba(255,173,53,.3);border-radius:10px;background:rgba(255,173,53,.07);color:var(--text);font-size:12px;line-height:1.5}
+.voice-backup{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:rgba(255,173,53,.025)}
+.voice-backup summary{cursor:pointer;color:var(--amber);font-weight:650}
+.voice-backup summary small{display:block;margin-top:4px;color:var(--dim);font-weight:400}
+.voice-backup-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.voice-backup-grid .form-note{grid-column:1/-1}
+.setting-voice-readout{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 12px;margin:8px 0 12px;overflow-wrap:anywhere}
+.setting-voice-readout small{color:var(--dim)}
+@media(max-width:700px){.voice-backup-grid{grid-template-columns:1fr}.setting-voice-readout{grid-template-columns:1fr}}
+.conversation-nav #privateConversation{margin:6px 0 10px;width:100%;border:1px solid var(--line2);border-radius:9px;background:transparent;color:var(--text);padding:8px;cursor:pointer}
+.conversation-nav #privateConversation[aria-pressed="true"]{border-color:var(--amber);background:rgba(255,173,53,.14);color:var(--amber)}
+.home-title #privateConversationTop{white-space:nowrap}
+.home-title #privateConversationTop[aria-pressed="true"]{border-color:var(--amber);background:rgba(255,173,53,.14);color:var(--amber)}
+.private-session-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:10px 14px;border:1px solid var(--amber);border-radius:10px;background:rgba(255,173,53,.09);font-size:12px;line-height:1.45}
+.private-session-notice[hidden]{display:none}
+.private-session-notice button{flex-shrink:0;border:1px solid var(--amber);border-radius:8px;background:transparent;color:var(--amber);padding:7px 10px;cursor:pointer}
+
+.stop-controls{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);z-index:60;display:flex;gap:9px;align-items:center}.stop-controls .stop-btn{position:static;transform:none;white-space:nowrap;padding:10px 16px;font-size:12px}.stop-controls #stopBtn{background:rgba(12,26,30,.94);color:#b8e6e2;border-color:rgba(125,204,199,.5)}@media(max-width:700px){.stop-controls{bottom:200px}}

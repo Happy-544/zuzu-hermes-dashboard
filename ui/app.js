@@ -93,9 +93,10 @@ showView(savedView, false);
 
 // ── projects, settings, skills, memory and files ──
 let WS = null;
+let privateMode = false, privateHistory = [];
 const CAPABILITY_CATALOG = [
   {type:'tool', source:'Installed MCP', name:'AutoCAD MCP verified workflow', desc:'Inspect, edit, save, plot and verify the active AutoCAD drawing through the private File IPC bridge.', instructions:'For every AutoCAD task, use the installed autocad-mcp File IPC bridge. Inspect the active drawing and entity count first; state the planned edits; execute only the requested changes; save; then reopen or reread the output and verify its entity count and visible result. Never claim success from a command response alone and never change AutoCAD security settings automatically.'},
-  {type:'hermes', source:'Hermes catalogue', name:'Hermes browser automation', desc:'Open sites, inspect pages, gather evidence and report results through the active Hermes profile.', prompt:'Find and enable the best Hermes browser automation workflow for Zuzu, then explain the exact commands and safety limits.'},
+  {type:'hermes', source:'Hermes catalogue', name:'Hermes browser automation', desc:'Open sites, inspect pages, gather evidence and report results through browser_exec on the active Hermes profile.', prompt:'Use the enabled Hermes browser workflow (browser_exec: new_tab, goto_url, wait_for_load, page_info, js, fill_input, click_at_xy, capture_screenshot, cdp) and respect the vault-only credential rule, the must_respond dialog policy and the ban on browsing the user\u2019s own dashboard or LAN unasked.'},
   {type:'hermes', source:'Hermes catalogue', name:'Hermes computer use', desc:'Control Windows apps and show the laptop state back to the mobile dashboard.', prompt:'Inspect the active Hermes computer_use capability and show how Zuzu should use it for Windows app control and screenshots.'},
   {type:'tool', source:'Hermes tools', name:'Vision and image analysis', desc:'Let Zuzu inspect screenshots, camera frames and uploaded images.', prompt:'Check Hermes vision/image-analysis tools and return the best way to use them from Zuzu.'},
   {type:'tool', source:'Hermes tools', name:'Image generation', desc:'Create images and return direct files or links that Zuzu can show in the core.', prompt:'Check available Hermes image generation tools and return usage examples that save/show the result in Zuzu.'},
@@ -118,7 +119,7 @@ async function refreshCad(live=false){
     const rows=[['AutoCAD MCP installed',d.installed],['AutoCAD is open',d.autocad_open],['Private File IPC ready',d.ipc_ready],['Dispatcher connected',d.connected]];
     checks.innerHTML=rows.map(([name,ok])=>`<div class="cad-check ${ok?'ok':'off'}"><i></i><span>${esc(name)}</span><b>${ok?'Ready':'Not ready'}</b></div>`).join('');
     badge.textContent=d.connected?'CONNECTED':(d.autocad_open?'MCP OFFLINE':'AUTOCAD CLOSED');badge.classList.toggle('fault',!d.connected);
-    summary.textContent=d.connected?'Zuzu can use the active drawing through Hermes.':d.autocad_open?'AutoCAD is open, but the dispatcher is not loaded. In AutoCAD run APPLOAD and load mcp_dispatch.lsp, then check again.':'Open a DWG/DXF in AutoCAD LT, then press Check connection.';if(d.error)summary.textContent+=` ${String(d.error).split('\n').pop()}`;else if(d.window)summary.textContent+=` ${d.window}`;
+    summary.textContent=d.connected?'Zuzu can use the active drawing through Hermes.':d.autocad_open?'AutoCAD is open, but its MCP dispatcher is not loaded. In AutoCAD’s command line run (load "C:/Users/DELL/Documents/Codex/2026-09-24/i-want-you-to-install-configure/work/autocad-mcp/lisp-code/mcp_dispatch.lsp"), then press Check connection.':'Open a DWG/DXF in AutoCAD LT, then press Check connection.';if(d.error)summary.textContent+=` ${String(d.error).split('\n').pop()}`;else if(d.window)summary.textContent+=` ${d.window}`;
   }catch(err){badge.textContent='FAULT';badge.classList.add('fault');summary.textContent=String(err.message||err);}
 }
 function cadTaskPrompt(request){return `AUTO CAD TASK — use Zuzu's installed AutoCAD MCP runner through your terminal tool. Its exact command and supported tool groups are in your system context.\nRequest: ${request}\nRequired workflow: (1) call drawing info and entity count before editing; (2) explain the exact change plan with a complete coordinate table (X, Y in mm or cm), proper wall thicknesses (150-200mm double walls), and standard AIA layers (A-WALL, A-OPEN, A-FURN, A-DIMS, A-TEXT); (3) execute only the requested changes through the runner (prefer batch run or closed polylines/rectangles for walls/slabs, offset all linear dimensions cleanly outside the exterior perimeter so they never cross rooms or labels, and center room/element labels with proper text height); (4) call drawing save and view zoom_extents; (5) reread drawing info/entity count and request a screenshot or preview before reporting completion. Do not change AutoCAD or Windows security settings and do not execute arbitrary AutoLISP. If AutoCAD or mcp_dispatch.lsp is unavailable, report the exact failed step and recovery instruction.`;}
@@ -177,43 +178,182 @@ function renderWorkspace(){
   $('#sessionContext').textContent = selected ? selected.name : 'Choose a project';
   $('#sessionList').innerHTML = (selected?.sessions||[]).map(s => `<div class="session-row ${s.id===WS.selectedSession?'selected':''}"><button data-session="${esc(s.id)}">${esc(s.name)}</button><button class="danger-link" data-delete-session="${esc(s.id)}">×</button></div>`).join('') || '<div class="empty-state">Create the first chat in this project.</div>';
   const settings=WS.settings||{};
+  if(!$('#modelForm').dataset.dirty){
   $('#conversationMode').value=settings.conversationMode||'hybrid';
   $('#voiceEngine').value=settings.voiceEngine||'gemini-live';
+  $('#sttProvider').value=settings.sttProvider||'auto';
+  $('#ttsProvider').value=settings.ttsProvider||'auto';
+  $('#googleSttModel').value=settings.googleSttModel||'gemini-3.1-flash-lite';
+  $('#googleTtsModel').value=settings.googleTtsModel||'gemini-2.5-flash-preview-tts';
+  if(WS.importedGoogleModels?.length)populateGoogleAudioModels(WS.importedGoogleModels);
+  selectOrOther('liveModelChoice','liveModelOther',settings.liveModel||'gemini-3.1-flash-live-preview');
+  selectOrOther('geminiVoiceChoice','geminiVoiceOther',settings.voice||'Kore');
+  selectOrOther('kokoroVoice','kokoroVoiceOther',settings.kokoroVoice||'af_heart');
+  selectOrOther('deepgramVoice','deepgramVoiceOther',settings.deepgramVoice||'flux-hannah-en');
+  $('#deepgramExpressivity').value=String(settings.deepgramExpressivity??0);
+  selectOrOther('elevenVoiceChoice','elevenVoice',settings.elevenVoice||'21m00Tcm4TlvDq8ikWAM');
+  populateBrowserVoices();
   $('#fallbackChain').value=(settings.fallbacks||[]).map(x=>`${x.provider}:${x.model}`).join('\n');
   renderModeOptions();
   renderProjectModelOptions();
   renderProviderSettings();
+  }
+  renderGoogleAccounts();
   $('#profileName').value=settings.profile||'default'; $('#workdir').value=settings.workdir||'~';
   $('#personaText').value=settings.persona||''; $('#computerControl').checked=!!settings.computerControl; $('#mobileControl').checked=!!settings.mobileControl; renderPcControlToggle();
+  renderAvatarChoices(settings);
   $('#shortcutName').value=settings.shortcutName||'Zuzu Control';
-  $('#liveModel').value=settings.liveModel||''; $('#voiceSelect').value=settings.voice||'Kore';
+  $('#settingsVoiceModel').textContent=settings.liveModel||'—';
+  $('#settingsVoiceName').textContent=settings.voice||'—';
   $('#skillList').innerHTML=(WS.skills||[]).map(s=>`<div class="list-card"><div><b>${esc(s.name)}</b><small>${esc(s.instructions.slice(0,120))}</small></div><button class="danger-link" data-delete-skill="${esc(s.id)}">Delete</button></div>`).join('')||'<div class="empty-state">No custom skills yet.</div>';
-  $('#uploadList').innerHTML=(WS.uploads||[]).map(f=>`<div class="list-card"><div><b>${esc(f.name)}</b><small>${Math.max(1,Math.round(f.size/1024))} KB</small></div></div>`).join('')||'<div class="empty-state">No files uploaded.</div>';
+  $('#uploadList').innerHTML=(WS.uploads||[]).map(f=>`<div class="list-card"><div><b>${esc(f.name)}</b><small>${Math.max(1,Math.round(f.size/1024))} KB</small></div>${/\.(mp4|webm|ogg|png|jpe?g|gif|webp)$/i.test(f.name)?`<button type="button" data-show-upload="${escapeAttr(f.url)}">Show in Zuzu</button>`:''}</div>`).join('')||'<div class="empty-state">No files uploaded.</div>';
+  renderMediaOptions();
   renderCapabilityCatalogue();
   drawMemoryBrain();
   renderCommandCenterWorkspace();
 }
 function providerLabel(provider){
   const direct=$('#conversationMode')?.value==='direct';
-  return ({hermes:'Hermes profile default', gemini:direct?'Gemini':'Gemini for Hermes', openai:direct?'OpenAI':'OpenAI for Hermes', anthropic:direct?'Anthropic':'Anthropic for Hermes', openrouter:direct?'OpenRouter':'OpenRouter for Hermes', venice:direct?'Venice (uncensored)':'Venice (uncensored) for Hermes', ollama:direct?'Ollama local':'Ollama local for Hermes'}[provider] || String(provider||'Provider'));
+  const live=WS?.providers?.[provider]?.label;
+  return ({hermes:'Hermes profile default', gemini:direct?'Gemini':'Gemini for Hermes', openai:direct?'OpenAI':'OpenAI for Hermes', anthropic:direct?'Anthropic':'Anthropic for Hermes', openrouter:direct?'OpenRouter':'OpenRouter for Hermes', venice:direct?'Venice (uncensored)':'Venice (uncensored) for Hermes', openuncensored:direct?'OpenUncensored':'OpenUncensored for Hermes', ollama:direct?'Ollama local':'Ollama local for Hermes'}[provider] || live || String(provider||'Provider'));
 }
 function renderModeOptions(){
   if(!WS) return;
   const mode=$('#conversationMode').value||'hybrid';
   const descriptions={hybrid:'Gemini Live speaks naturally and sends actions, tools, private/current data and computer work to Hermes exactly once.',hermes:'Every text or voice turn goes straight to Hermes. Gemini Live does not join the conversation; browser/local voice reads Hermes replies.',direct:'The selected model answers alone. It has no Hermes session, tools, computer control or connected accounts.'};
   $('#modeDescription').textContent=descriptions[mode];
-  const providers=Object.keys(WS.models||{}).filter(p=>mode!=='direct'||p!=='hermes');
-  let selected=WS.settings?.provider||'gemini'; if(!providers.includes(selected)) selected='gemini';
+  const directProviders=WS.directProviders||Object.keys(WS.models||{});
+  const providers=Object.keys(WS.models||{}).filter(p=>mode!=='direct'||directProviders.includes(p));
+  let selected=WS.settings?.provider||'gemini'; if(!providers.includes(selected)) selected=providers[0]||'gemini';
   $('#providerSelect').innerHTML=providers.map(p=>`<option value="${esc(p)}" ${p===selected?'selected':''}>${esc(providerLabel(p))}</option>`).join('');
   renderModelOptions();
+  renderVoiceRoute();
+}
+function renderVoiceRoute(){
+  const mode=$('#conversationMode').value||'hybrid';
+  const live=mode==='hybrid' && $('#voiceEngine').value==='gemini-live';
+  $('#voiceEngine').disabled=mode!=='hybrid';
+  $('#liveModelChoice').disabled=!!WS?.settings?.googleAccountsActive;
+  $('#liveModelOther').disabled=!!WS?.settings?.googleAccountsActive;
+  $('#brainHeading').textContent=live?'Hermes action model':mode==='hermes'?'Hermes conversation model':'Direct conversation model';
+  document.querySelectorAll('[data-live-voice]').forEach(el=>{el.hidden=!live;});
+  const backup=$('#voiceBackupSettings');
+  if(backup.dataset.route!==String(live)){
+    backup.open=!live;
+    backup.dataset.route=String(live);
+  }
+  const model=liveRoute?.model||selectedOrOther('liveModelChoice','liveModelOther');
+  const voice=selectedOrOther('geminiVoiceChoice','geminiVoiceOther');
+  $('#voiceRouteSummary').textContent=live
+    ? `${model} (${voice}) listens and speaks in real time. Hermes uses the selected model for actions. ${WS?.settings?.googleAccountsActive?'Free/Paid models are managed in Google API accounts below.':'The settings below are backup voice options.'}`
+    : `The selected ${mode==='direct'?'direct':'Hermes'} model answers. Speech recognition and speech synthesis below handle the audio; Gemini Live is inactive in this mode.`;
 }
 function renderModelOptions(){
   if(!WS) return; const provider=$('#providerSelect').value;
   const current=WS.settings?.provider===provider?WS.settings.model:'';
   const models=WS.models?.[provider]||[];
-  $('#modelSelect').innerHTML=models.map(m=>`<option ${m===current?'selected':''}>${esc(m)}</option>`).join('');
+  const prices={'glm-5-3-flash-uncensored':'$0.165 / $0.55 per 1M tokens','olafangensan-glm-4.7-flash-heretic':'$0.07 / $0.40 per 1M tokens','deepseek-v4-1-flash-uncensored':'$0.33 / $1.32 per 1M tokens'};
+  $('#modelSelect').innerHTML=models.map(m=>`<option value="${esc(m)}">${esc(m)}${prices[m]?' · '+prices[m]:''}</option>`).join('')+'<option value="other">Other model ID…</option>';
+  $('#modelSelect').value=models.includes(current)?current:'other';
   $('#customModel').value=models.includes(current)?'':current;
+  $('#customModelWrap').hidden=$('#modelSelect').value!=='other';
 }
+function selectOrOther(selectId, inputId, value){
+  const select=$('#'+selectId), input=$('#'+inputId);
+  const known=[...select.options].some(o=>o.value===value&&o.value!=='other');
+  select.value=known?value:'other'; input.value=known?'':value; input.hidden=known;
+}
+function selectedOrOther(selectId,inputId){
+  const select=$('#'+selectId); return select.value==='other'?$('#'+inputId).value.trim():select.value;
+}
+function activeAvatarId(settings=WS?.settings){
+  const id=settings?.avatar||'zuzu';
+  return window.ZuzuAvatar?.profiles?.[id] ? id : 'zuzu';
+}
+function avatarDisplayName(id=activeAvatarId(),settings=WS?.settings){return settings?.avatarNames?.[id]||window.ZuzuAvatar?.profiles?.[id]?.name||'Zuzu';}
+function avatarPersonaChanges(settings){
+  const avatar=activeAvatarId(settings), value=$('#personaText').value;
+  return {avatarNames:{...(settings.avatarNames||{}),[avatar]:$('#avatarDisplayName').value.trim()||avatarDisplayName(avatar,settings)},...(avatar==='zuzu'?{persona:value}:{avatarPersonas:{...(settings.avatarPersonas||{}),[avatar]:value}})};
+}
+function renderAvatarChoices(settings){
+  const avatar=activeAvatarId(settings), list=window.ZuzuAvatar?.profiles||{};
+  window.ZuzuAvatar?.select(avatar);
+  $('#avatarDisplayName').value=avatarDisplayName(avatar,settings);
+  $('#activeAvatarName').textContent=avatarDisplayName(avatar,settings);
+  $('#ccAssistantLabel').textContent=avatarDisplayName(avatar,settings);
+  $('#personaLabel').firstChild.textContent=`${avatarDisplayName(avatar,settings)} personality`;
+  $('#personaText').value=avatar==='zuzu'?(settings.persona||''):(settings.avatarPersonas?.[avatar]||'');
+  if(!convo&&!liveConnecting)$('#mic').textContent=`${avatarDisplayName(avatar,settings)} Voice`;
+  $('#avatarChoices').innerHTML=Object.entries(list).map(([id,c])=>
+    `<button type="button" class="avatar-choice" data-avatar="${id}" aria-pressed="${id===avatar}"><canvas width="100" height="100" aria-hidden="true"></canvas><span><b>${esc(avatarDisplayName(id,settings))}</b><small>${c.gender} · Gemini ${esc(settings.avatarVoices?.[id]?.gemini||c.gemini)}</small></span></button>`).join('');
+  $('#avatarChoices').querySelectorAll('[data-avatar]').forEach(button=>
+    window.ZuzuAvatar?.thumbnail(button.querySelector('canvas'),button.dataset.avatar));
+}
+async function switchAvatar(id){
+  const profiles=window.ZuzuAvatar?.profiles||{};
+  if(!profiles[id]||!WS||id===activeAvatarId())return;
+  const s=WS.settings, previous=activeAvatarId(), wasVoice=convo||liveConnecting;
+  const personaChanges=avatarPersonaChanges(s);
+  const avatarVoices={...(s.avatarVoices||{}),[previous]:{
+    gemini:s.voice||profiles[previous].gemini,kokoro:s.kokoroVoice||profiles[previous].kokoro,
+    deepgram:s.deepgramVoice||profiles[previous].deepgram}};
+  const saved=avatarVoices[id]||{}, defaults=profiles[id];
+  const next={gemini:saved.gemini||defaults.gemini,
+    kokoro:saved.kokoro||defaults.kokoro,deepgram:saved.deepgram||defaults.deepgram};
+  if(wasVoice)stopConvo();
+  try{
+    await workspaceRequest({action:'save_settings',settings:{...s,...personaChanges,avatar:id,
+      avatarVoices,voice:next.gemini,kokoroVoice:next.kokoro,deepgramVoice:next.deepgram}});
+    showToast(`${profiles[id].name} selected · ${next.gemini} voice`);
+    if(wasVoice)await micToggle();
+  }catch(error){showToast(error.message||String(error),'error');}
+}
+$('#avatarChoices').addEventListener('click',event=>{
+  const button=event.target.closest('[data-avatar]');if(button)switchAvatar(button.dataset.avatar);
+});
+const VOICE_CHOICES={
+  gemini:['Kore','Aoede','Zephyr','Leda','Charon','Fenrir','Puck','Orus','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'],
+  kokoro:{'English · US female':'af_alloy af_aoede af_bella af_heart af_jessica af_kore af_nicole af_nova af_river af_sarah af_sky',
+    'English · US male':'am_adam am_echo am_eric am_fenrir am_liam am_michael am_onyx am_puck am_santa',
+    'English · UK female':'bf_alice bf_emma bf_isabella bf_lily','English · UK male':'bm_daniel bm_fable bm_george bm_lewis',
+    'Other languages':'ef_dora em_alex em_santa ff_siwis hf_alpha hf_beta hm_omega hm_psi if_sara im_nicola jf_alpha jf_gongitsune jf_nezumi jf_tebukuro jm_kumo pf_dora pm_alex pm_santa zf_xiaobei zf_xiaoni zf_xiaoxiao zf_xiaoyi zm_yunjian zm_yunxi zm_yunxia zm_yunyang'},
+  deepgram:[['Hannah','flux-hannah-en'],['Kit','flux-kit-en'],['Alexis','flux-alexis-en'],['Cliff','flux-cliff-en'],['Sienna','flux-sienna-en'],['Cole','flux-cole-en'],['Brooke','flux-brooke-en'],['Colin','flux-colin-en'],['Gemma','flux-gemma-en'],['Haley','flux-haley-en'],['Heather','flux-heather-en'],['Miles','flux-miles-en'],['Sean','flux-sean-en']]
+};
+function populateVoiceChoices(){
+  $('#geminiVoiceChoice').innerHTML=VOICE_CHOICES.gemini.map(v=>`<option value="${v}">${v}</option>`).join('')+'<option value="other">Other voice name…</option>';
+  $('#kokoroVoice').innerHTML=Object.entries(VOICE_CHOICES.kokoro).map(([group,voices])=>
+    `<optgroup label="${esc(group)}">${voices.split(' ').map(v=>`<option value="${v}">${v}</option>`).join('')}</optgroup>`).join('')+'<option value="other">Other voice ID…</option>';
+  $('#deepgramVoice').innerHTML=VOICE_CHOICES.deepgram.map(([label,id])=>`<option value="${id}">${label} · ${id}</option>`).join('')+'<option value="other">Other model ID…</option>';
+}
+populateVoiceChoices();
+function populateBrowserVoices(){
+  const select=$('#browserVoice');if(!select)return;
+  const chosen=WS?.settings?.browserVoice||select.value||'';
+  const voices=(speechSynth?.getVoices()||[]).slice().sort((a,b)=>a.lang.localeCompare(b.lang)||a.name.localeCompare(b.name));
+  select.innerHTML='<option value="">Device default</option>'+voices.map(v=>`<option value="${escapeAttr(v.voiceURI)}">${esc(v.name)} · ${esc(v.lang)}</option>`).join('');
+  select.value=voices.some(v=>v.voiceURI===chosen)?chosen:'';
+}
+speechSynth?.addEventListener?.('voiceschanged',populateBrowserVoices);
+function applyBrowserVoice(utterance){
+  const selected=WS?.settings?.browserVoice;
+  if(selected)utterance.voice=(speechSynth?.getVoices()||[]).find(v=>v.voiceURI===selected)||null;
+}
+['liveModelChoice','geminiVoiceChoice','deepgramVoice','elevenVoiceChoice','kokoroVoice'].forEach((id,i)=>$('#'+id).onchange=()=>{$('#'+['liveModelOther','geminiVoiceOther','deepgramVoiceOther','elevenVoice','kokoroVoiceOther'][i]).hidden=$('#'+id).value!=='other';renderVoiceRoute();});
+$('#voiceEngine').onchange=renderVoiceRoute;
+$('#liveModelOther').oninput=renderVoiceRoute;
+$('#geminiVoiceOther').oninput=renderVoiceRoute;
+$('#openVoiceModels').onclick=()=>showView('models');
+async function loadElevenVoices(){
+  try{
+    const r=await fetch('/api/voices',{headers:apiHeaders()});if(!r.ok)return;
+    const list=(await r.json()).elevenlabs||[];if(!list.length)return;
+    const select=$('#elevenVoiceChoice'),current=WS?.settings?.elevenVoice||'21m00Tcm4TlvDq8ikWAM';
+    select.innerHTML=list.filter(v=>v.id&&v.name).map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')+'<option value="other">Other voice ID…</option>';
+    selectOrOther('elevenVoiceChoice','elevenVoice',current);
+  }catch(_){}
+}
+loadElevenVoices();
+$('#modelSelect').onchange=()=>{$('#customModelWrap').hidden=$('#modelSelect').value!=='other';};
 function renderProjectModelOptions(){
   if(!WS) return;
   const project=(WS.projects||[]).find(p=>p.id===WS.selectedProject)||{};
@@ -232,10 +372,58 @@ function renderProjectModels(){
 }
 function renderProviderSettings(){
   const saved=WS.settings?.providerSettings||{};
-  $('#providerSettings').innerHTML=Object.keys(WS.models||{}).filter(provider=>provider!=='hermes').map(provider=>{
+  const directProviders=WS.directProviders||Object.keys(WS.models||{});
+  $('#providerSettings').innerHTML=directProviders.filter(provider=>provider!=='hermes').map(provider=>{
     const item=saved[provider]||{}; const state=item.keyConfigured?'key set':'no key';
-    return `<section class="provider-card" data-provider-card="${esc(provider)}"><header><b>${esc(providerLabel(provider).replace(' for Hermes',''))}</b><span class="${item.keyConfigured?'set':''}">${state}</span></header><div class="provider-fields"><label>Endpoint<input data-provider-endpoint value="${esc(item.endpoint||'')}" placeholder="Provider default"></label><label>Preferred model<input data-provider-model value="${esc(item.model||WS.models[provider]?.[0]||'')}" placeholder="default"></label><label>API key<input data-provider-key type="password" autocomplete="new-password" placeholder="${item.keyConfigured?'leave blank to keep':'add key'}"></label></div></section>`;
+    return `<section class="provider-card" data-provider-card="${esc(provider)}"><header><b>${esc(providerLabel(provider).replace(' for Hermes',''))}</b><span class="${item.keyConfigured?'set':''}">${state}</span></header><div class="provider-fields"><label>Endpoint<input data-provider-endpoint value="${esc(item.endpoint||'')}" placeholder="Provider default"></label><label>Preferred model<input list="catalog-${esc(provider)}" data-provider-model value="${esc(item.model||WS.models[provider]?.[0]||'')}" placeholder="default"></label><label>API key<input data-provider-key type="password" autocomplete="new-password" placeholder="${item.keyConfigured?'leave blank to keep':'add key'}"></label></div><datalist id="catalog-${esc(provider)}"></datalist><button type="button" data-import-provider="${esc(provider)}" class="secondary-btn">Import models</button><span data-import-status role="status"></span></section>`;
   }).join('');
+}
+function populateGoogleAudioModels(models){
+  const options=rows=>rows.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`).join('');
+  $('#googleSttModels').innerHTML=options(models.filter(m=>m.id.startsWith('gemini-')&&!/tts|live|native.audio|image|embedding|robotics/i.test(m.id)));
+  $('#googleTtsModels').innerHTML=options(models.filter(m=>/tts/i.test(m.id)&&!/transcribe|live/i.test(m.id)));
+  const current=selectedOrOther('liveModelChoice','liveModelOther');
+  const live=models.filter(m=>/live|native.audio|bidi/i.test(m.id+' '+(m.methods||[]).join(' ')));
+  $('#liveModelChoice').innerHTML=live.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`).join('')+'<option value="other">Other Live model ID…</option>';
+  selectOrOther('liveModelChoice','liveModelOther',current);
+}
+async function importModels(provider,card,tier=''){
+  const button=card.querySelector('[data-import-provider]'),status=card.querySelector('[data-import-status]');
+  button.disabled=true;status.textContent=' Importing…';
+  try{
+    const r=await fetch('/api/models/import',{method:'POST',headers:apiHeaders({'content-type':'application/json'}),body:JSON.stringify({provider,tier,key:card.querySelector('[data-provider-key]').value.trim(),endpoint:tier?'':card.querySelector('[data-provider-endpoint]').value.trim()})});
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Import failed');
+    const models=data.models||[],input=card.querySelector('[data-provider-model]');
+    if(provider==='gemini')populateGoogleAudioModels(models);
+    const select=card.querySelector('[data-imported-select]');
+    const eligible=tier?models.filter(m=>/live|native.audio|bidi/i.test(m.id+' '+(m.methods||[]).join(' '))):models;
+    const options=eligible.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}${m.methods?.length?' · '+esc(m.methods.join(', ')):''}</option>`).join('');
+    if(select){select.innerHTML='<option value="">Choose imported model…</option>'+options;select.hidden=false;select.onchange=()=>{if(select.value){input.value=select.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};}
+    else{
+      card.querySelector('datalist').innerHTML=options;
+      const choose=document.createElement('select');choose.dataset.importedSelect='';choose.innerHTML='<option value="">Choose imported model…</option>'+options;
+      choose.onchange=()=>{if(choose.value){input.value=choose.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};card.appendChild(choose);
+      WS.models[provider]=models.map(m=>m.id);
+      if($('#providerSelect').value===provider)renderModelOptions();renderProjectModels();
+    }
+    status.textContent=` ${models.length} models imported. Choose one, then save. Availability does not guarantee free quota.`;
+  }catch(error){status.textContent=' '+error.message;}finally{button.disabled=false;}
+}
+$('#providerSettings').addEventListener('click',event=>{const b=event.target.closest('[data-import-provider]');if(b)importModels(b.dataset.importProvider,b.closest('[data-provider-card]'));});
+function renderGoogleAccounts(){
+  if(!WS)return;
+  let form=$('#googleAccountsForm');
+  if(form?.dataset.dirty)return;
+  if(!form){form=document.createElement('form');form.id='googleAccountsForm';form.className='panel glass model-console';$('#modelForm').after(form);}
+  const saved=WS.settings.googleAccounts||{};
+  form.innerHTML='<h2>Google API accounts · Free + Paid backup</h2><p class="form-note span2">Save the two keys here. Live starts with Free. Quota errors switch once to Paid for the remainder of the call. Network/model errors do not trigger paid use. These two model fields are the source for Live; separate STT/TTS models are independent. Blank keys keep saved keys.</p>'+['free','paid'].map(tier=>`<section class="provider-card span2" data-google-tier="${tier}"><header><b>${tier==='free'?'Free tier · primary':'Paid tier · backup'}</b><span>${saved[tier]?.keyConfigured?'Key saved':'No key saved'}</span></header><div class="provider-fields"><label>API key<input data-provider-key type="password" autocomplete="new-password" placeholder="Leave blank to keep saved key"></label><label>Model ID / Other<input data-provider-model value="${esc(saved[tier]?.model||'')}" placeholder="Choose import or type exact model ID"></label></div><button type="button" class="secondary-btn" data-import-provider="gemini">Import Google models</button><select data-imported-select hidden aria-label="Imported Google models"></select><span data-import-status role="status"></span></section>`).join('')+'<button type="submit" class="primary-btn span2">Save Google API accounts</button><p id="googleAccountsStatus" class="form-note span2" role="status"></p>';
+  form.oninput=()=>{form.dataset.dirty='1';};
+  form.onchange=()=>{form.dataset.dirty='1';};
+  form.onclick=e=>{const button=e.target.closest('[data-import-provider]');if(button){const card=button.closest('[data-google-tier]');importModels('gemini',card,card.dataset.googleTier);}};
+  form.onsubmit=async e=>{
+    e.preventDefault();const accounts={};form.querySelectorAll('[data-google-tier]').forEach(card=>accounts[card.dataset.googleTier]={key:card.querySelector('[data-provider-key]').value.trim(),model:card.querySelector('[data-provider-model]').value.trim()});
+    try{await workspaceRequest({action:'save_google_accounts',accounts});form.dataset.dirty='';renderGoogleAccounts();$('#googleAccountsStatus').textContent='Saved. Live uses these model/key pairs on the next call. Free first; Paid only on quota.';}catch(error){$('#googleAccountsStatus').textContent=error.message;}
+  };
 }
 function collectProviderSettings(){
   const providerSettings={},providerKeys={};
@@ -245,7 +433,9 @@ function collectProviderSettings(){
 $('#conversationMode').onchange=renderModeOptions;
 $('#providerSelect').onchange=renderModelOptions;
 $('#projectProvider').onchange=renderProjectModels;
-$('#modelForm').onsubmit=async e=>{e.preventDefault(); const s=WS.settings; const conversationMode=$('#conversationMode').value; const provider=$('#providerSelect').value; const model=$('#customModel').value.trim()||$('#modelSelect').value; const voiceEngine=$('#voiceEngine').value; const fallbacks=$('#fallbackChain').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); const providers=collectProviderSettings(); const projectId=WS.selectedProject,projectProvider=$('#projectProvider').value,projectModel=$('#projectModel').value; await workspaceRequest({action:'save_settings',settings:{...s,conversationMode,voiceEngine,provider,model,fallbacks,...providers}}); await workspaceRequest({action:'set_project_model',projectId,provider:projectProvider,model:projectModel}); log('complete','MODEL ROUTING',`${conversationMode} · ${providerLabel(provider)} · ${model}`); refreshStatus();};
+$('#modelForm').addEventListener('input',()=>{$('#modelForm').dataset.dirty='1';});
+$('#modelForm').addEventListener('change',()=>{$('#modelForm').dataset.dirty='1';});
+$('#modelForm').onsubmit=async e=>{e.preventDefault(); const s=WS.settings; const conversationMode=$('#conversationMode').value; const provider=$('#providerSelect').value; const model=$('#modelSelect').value==='other'?$('#customModel').value.trim():$('#modelSelect').value; if(!model)throw new Error('Enter a model ID'); const voiceEngine=$('#voiceEngine').value; const liveModel=selectedOrOther('liveModelChoice','liveModelOther'),voice=selectedOrOther('geminiVoiceChoice','geminiVoiceOther'),deepgramVoice=selectedOrOther('deepgramVoice','deepgramVoiceOther'),elevenVoice=selectedOrOther('elevenVoiceChoice','elevenVoice'),kokoroVoice=selectedOrOther('kokoroVoice','kokoroVoiceOther'); if(!liveModel||!voice||!deepgramVoice||!kokoroVoice)throw new Error('Enter the custom voice/model ID'); const fallbacks=$('#fallbackChain').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); const providers=collectProviderSettings(); const projectId=WS.selectedProject,projectProvider=$('#projectProvider').value,projectModel=$('#projectModel').value; await workspaceRequest({action:'save_settings',settings:{...s,avatarVoices:{...(s.avatarVoices||{}),[activeAvatarId(s)]:{gemini:voice,kokoro:kokoroVoice,deepgram:deepgramVoice}},conversationMode,voiceEngine,provider,model,liveModel,voice,sttProvider:$('#sttProvider').value,ttsProvider:$('#ttsProvider').value,googleSttModel:$('#googleSttModel').value.trim(),googleTtsModel:$('#googleTtsModel').value.trim(),kokoroVoice,elevenVoice,deepgramVoice,deepgramExpressivity:Number($('#deepgramExpressivity').value),browserVoice:$('#browserVoice').value,deepgramKey:$('#deepgramKey').value.trim(),fallbacks,...providers}}); $('#deepgramKey').value=''; await workspaceRequest({action:'set_project_model',projectId,provider:projectProvider,model:projectModel}); $('#modelForm').dataset.dirty='';renderWorkspace();log('complete','MODEL ROUTING',`${conversationMode} · ${providerLabel(provider)} · ${model}`); refreshStatus();};
 const addProject=()=>openEditor('New project',[{name:'name',label:'Project name'},{name:'folder',label:'Folder on this computer',placeholder:'C:\\Projects\\My project'}],v=>workspaceRequest({action:'add_project',...v}));
 $('#addProject').onclick=addProject; $('#quickProject').onclick=()=>{showView('projects');addProject();};
 $('#addSession').onclick=()=>openEditor('New chat',[{name:'name',label:'Chat name'}],v=>workspaceRequest({action:'add_session',projectId:WS.selectedProject,...v}));
@@ -275,8 +465,11 @@ const voiceResults=new VoiceResultQueue(sessionStorage);
 let liveResponseEpoch=0, liveUserAudioAt=0, voiceCallStartedAt=0, voiceTurnSeq=0;
 let livePlaybackEndedAt=0, liveReconnectTimer=null;
 function deliverVoiceResults(){
+  if(privateMode)return;
   if(!liveReady||liveWs?.readyState!==WebSocket.OPEN||liveSpeaking||(typeof liveSources!=='undefined'&&liveSources.size>0)||serverBusy||dispatchReserved||liveUserTurn.trim()||Date.now()-liveUserAudioAt<2200||(typeof livePlaybackEndedAt==='number'&&Date.now()-livePlaybackEndedAt<1200))return;
-  const pending=voiceResults.pending(liveChat, (typeof voiceCallStartedAt === 'number' ? voiceCallStartedAt : 0), (typeof voiceTurnSeq === 'number' ? voiceTurnSeq : null));
+  // Keep the result tied to this voice call even if the user asks another question
+  // while Hermes is still working.
+  const pending=voiceResults.pending(liveChat, (typeof voiceCallStartedAt === 'number' ? voiceCallStartedAt : 0));
   if(!pending.length)return;
   liveWs.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:
     'An already requested Hermes action has finished. Report the saved outcome below briefly in your usual persona and the conversation language. This is a result notification, not a new task. Do not call tools or repeat the action. Continue our existing conversation.\n'
@@ -286,6 +479,16 @@ function deliverVoiceResults(){
 }
 setInterval(deliverVoiceResults,1000);
 function persistLiveTurn(finish=false){
+  if(privateMode){
+    if(finish){
+      if(liveUserTurn.trim())privateHistory.push({role:'user',content:liveUserTurn.trim()});
+      if(liveAssistantTurn.trim())privateHistory.push({role:'assistant',content:liveAssistantTurn.trim()});
+      privateHistory=privateHistory.slice(-40);
+      liveUserTurn='';liveAssistantTurn='';liveTurnId='';
+      renderPrivateHistory();
+    }
+    return Promise.resolve();
+  }
   if(!liveChat||(!liveUserTurn.trim()&&!liveAssistantTurn.trim()))return voiceSaveQueue;
   if(!liveTurnId)liveTurnId=rid();
   const payload={...liveChat,turn_id:liveTurnId,user:liveUserTurn,assistant:liveAssistantTurn};
@@ -312,6 +515,7 @@ function persistLiveTurn(finish=false){
 setInterval(()=>{if(liveReady)persistLiveTurn();},2000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persistLiveTurn();});
 function autoRemember(user, assistant = '', source = 'chat'){
+  if(privateMode)return;
   if (window.calmSession && !window.calmSession.remember) return;   // Calm mode stays private unless allowed
   const text = String(user || '').trim();
   if (!text || text.startsWith('/')) return;
@@ -425,7 +629,7 @@ async function togglePcControl(){ const current=!!WS?.settings?.computerControl;
     if(b)b.dataset.pcSession=active?'':'active'; renderPcControlToggle(); log('complete','PC CONTROL',active?'direct session stopped':'direct session active — ready for explicit commands'); refreshStatus();
   }catch(e){ log('error','PC CONTROL',String(e.message||e)); } }
 document.addEventListener('click',e=>{ if(e.target.closest('[data-cc-toggle-pc]')) togglePcControl(); });
-$('#saveSettings').onclick=async()=>{const s=WS.settings; await workspaceRequest({action:'save_settings',settings:{...s,profile:$('#profileName').value,workdir:$('#workdir').value,persona:$('#personaText').value,computerControl:$('#computerControl').checked,mobileControl:$('#mobileControl').checked,liveModel:$('#liveModel').value,voice:$('#voiceSelect').value,shortcutName:$('#shortcutName').value}}); log('complete','SETTINGS','agent settings saved'); refreshStatus();};
+$('#saveSettings').onclick=async()=>{const s=WS.settings; await workspaceRequest({action:'save_settings',settings:{...s,profile:$('#profileName').value,workdir:$('#workdir').value,...avatarPersonaChanges(s),computerControl:$('#computerControl').checked,mobileControl:$('#mobileControl').checked,shortcutName:$('#shortcutName').value}}); log('complete','SETTINGS','agent settings saved'); refreshStatus();};
 $('#signOut').onclick=async()=>{await fetch('/api/logout',{method:'POST',headers:apiHeaders({'content-type':'application/json'}),body:'{}'}).catch(()=>{});location.replace('/login.html');};
 $('#useFolder').onclick=()=>{$('#workdir').focus(); $('#workdir').select();};
 $('#runShortcut').onclick=()=>{
@@ -874,7 +1078,7 @@ $('#dockVideo')?.addEventListener('click',requestLaptopVideo);
 $('#dockBrowser')?.addEventListener('click',openBrowserPreview);
 $('#flipCamera')?.addEventListener('click',flipCamera);
 $('#stopVisual')?.addEventListener('click',stopVisualStream);
-document.querySelectorAll('.generate-btn').forEach(b=>b.onclick=async()=>{const type=b.dataset.media,prompt=$(`#${type}Prompt`).value.trim();if(!prompt)return;b.disabled=true;const label=b.textContent;b.textContent='Creating…';try{ type==='video'?await createVideo(prompt):await createImage(prompt); }catch(err){showToast(String(err.message||err),'error');}finally{b.disabled=false;b.textContent=label;}});
+document.querySelectorAll('.generate-btn').forEach(b=>b.onclick=async()=>{const type=b.dataset.media,prompt=$(`#${type}Prompt`).value.trim();if(!prompt)return;b.disabled=true;const label=b.textContent;b.textContent='Creating…';try{ await saveMediaOptions(); type==='video'?await createVideo(prompt):await createImage(prompt); }catch(err){showToast(String(err.message||err),'error');}finally{b.disabled=false;b.textContent=label;}});
 // ── memory graph (Obsidian-style; engine in memory-graph.js) ──
 const MG = {graph:null, engine:null, selected:'', local:false, depth:1, query:'', hidden:new Set(), opts:{tags:true, smart:true, mentions:true, orphans:true}};
 try{ const saved=JSON.parse(localStorage.getItem('zuzu-memory-graph')||'{}'); if(saved.hidden) MG.hidden=new Set(saved.hidden); Object.assign(MG.opts, saved.opts||{}); MG.labels=saved.labels!==false; }catch(_){ MG.labels=true; }
@@ -1034,6 +1238,26 @@ document.addEventListener('keydown',e=>{
 new MutationObserver(()=>{ if(MG.engine && !$('[data-view-panel="memory"]').hidden){ MG.engine.resize(); MG.engine.kick(.05); setTimeout(()=>MG.engine.fit(),60); } }).observe($('[data-view-panel="memory"]'),{attributes:true,attributeFilter:['hidden']});
 function chatRef(){return {project_id:WS?.selectedProject,chat_id:WS?.selectedSession};}
 function sameChat(ref){return ref.project_id===WS?.selectedProject&&ref.chat_id===WS?.selectedSession;}
+function renderPrivateHistory(){
+  if(!privateMode)return;
+  const box=$('#chatHistory');if(!box)return;
+  box.innerHTML=privateHistory.map(m=>`<div dir="auto" class="history-message ${m.role==='user'?'user':'assistant'}"><b>${m.role==='user'?'You':'Zuzu'}</b>${esc(m.content)}</div>`).join('')
+    || '<div class="empty-state">Private session. Zuzu does not save this chat or read saved memories. Tools are unavailable.</div>';
+  box.scrollTop=box.scrollHeight;
+}
+function setPrivateMode(enabled){
+  if(running){showToast('Wait for the current reply before switching sessions.','error');return;}
+  if(convo||liveConnecting||liveReady)stopConvo();
+  privateMode=!!enabled;privateHistory=[];lastUserTurn='';answer='';
+  $('#privateConversation').setAttribute('aria-pressed',String(privateMode));
+  $('#privateConversation').textContent=privateMode?'Private session active':'Private session';
+  $('#privateConversationTop').setAttribute('aria-pressed',String(privateMode));
+  $('#privateConversationTop').textContent=privateMode?'End private session':'Private session';
+  $('#privateSessionNotice').hidden=!privateMode;
+  $('#response').innerHTML='';setUserText('');
+  if(privateMode){showView('chat');renderPrivateHistory();}
+  else loadHistory();
+}
 function renderVoiceConversation(){
   const bar=$('#voiceConversation');
   if(!bar)return;
@@ -1041,7 +1265,7 @@ function renderVoiceConversation(){
   if(bar.hidden)return;
   const project=WS?.projects.find(p=>p.id===liveChat.project_id);
   const chat=project?.sessions.find(s=>s.id===liveChat.chat_id);
-  $('#voiceConversationName').textContent=`Voice · ${chat?.name||'Original conversation'}`;
+  $('#voiceConversationName').textContent=privateMode?'Voice · Private session':`Voice · ${chat?.name||'Original conversation'}`;
   $('#returnToVoiceChat').hidden=sameChat(liveChat);
 }
 $('#returnToVoiceChat').onclick=async()=>{
@@ -1052,10 +1276,18 @@ $('#returnToVoiceChat').onclick=async()=>{
   }catch(error){showToast(error.message||String(error),'error');}
 };
 async function newConversation(){
+  if(privateMode){
+    if(convo||liveConnecting||liveReady)stopConvo();
+    privateHistory=[];renderPrivateHistory();answer='';$('#response').innerHTML='';$('#input').focus();
+    return;
+  }
   await workspaceRequest({action:'add_session',projectId:WS.selectedProject,name:'New chat'});
   showView('chat'); $('#input').focus();
 }
 $('#newConversation').onclick=()=>newConversation().catch(e=>showToast(e.message,'error'));
+$('#privateConversation').onclick=()=>setPrivateMode(!privateMode);
+$('#privateConversationTop').onclick=()=>setPrivateMode(!privateMode);
+$('#endPrivateSession').onclick=()=>setPrivateMode(false);
 if(matchMedia('(max-width:980px)').matches)$('.conversation-nav').open=false;
 async function loadWorkspace(){
   try{
@@ -1072,6 +1304,7 @@ async function loadWorkspace(){
 let historyLoading=false, recoveredRun='';
 async function loadHistory(){
   const box=$('#chatHistory'); if(!box||!WS)return;
+  if(privateMode){renderPrivateHistory();return;}
   const ref=chatRef();
   try{
     const r=await fetch('/api/history?'+new URLSearchParams(ref),{headers:apiHeaders(),cache:'no-store'});
@@ -1165,9 +1398,51 @@ function maybeOpenRequestedBrowserPreview(message){
 }
 
 let dispatchReserved = false;
+async function transmitPrivate(message, options={}){
+  if(dispatchReserved||running)return;
+  const text=String(message||'').trim();if(!text)return;
+  if(liveReady&&liveWs?.readyState===WebSocket.OPEN){
+    liveUserTurn=text;
+    setUserText(text.slice(0,90));
+    liveWs.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text}]}],turnComplete:true}}));
+    return;
+  }
+  const prior=privateHistory.slice(-12);
+  privateHistory.push({role:'user',content:text});renderPrivateHistory();
+  showView('chat');setUserText(text.slice(0,90));answer='';running=true;
+  setState('running','RUNNING','Private reply…');
+  try{
+    activeController=new AbortController();
+    const response=await fetch('/api/run',{method:'POST',headers:apiHeaders({'content-type':'application/json'}),
+      body:JSON.stringify({private:true,message:text,private_history:prior}),signal:activeController.signal});
+    if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||`HTTP ${response.status}`);}
+    const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',complete=false;
+    while(true){
+      const {value,done}=await reader.read();if(done)break;
+      buffer+=decoder.decode(value,{stream:true});let newline;
+      while((newline=buffer.indexOf('\n'))>=0){
+        const line=buffer.slice(0,newline).trim();buffer=buffer.slice(newline+1);if(!line)continue;
+        const ev=JSON.parse(line);
+        if(ev.t==='delta'){answer+=ev.text||'';renderAnswer(false);}
+        if(ev.t==='error')throw Error(ev.message||'Private reply failed');
+        if(ev.t==='complete')complete=true;
+      }
+    }
+    if(!complete)throw Error('Private reply ended before completion');
+    if(answer.trim())privateHistory.push({role:'assistant',content:answer.trim()});
+    privateHistory=privateHistory.slice(-40);renderPrivateHistory();renderAnswer(true);
+    setState('done','COMPLETE','Private reply');
+    if(options.speak!==false)await speak(answer);
+  }catch(error){
+    setState('error','FAULT','Private reply failed');
+    showToast(String(error.message||error),'error');
+  }finally{running=false;activeController=null;}
+}
 async function transmit(message, options = {}){
+  primeReplyAudio();
   if (!message.trim()) return;
   if(/^\/new\s*$/.test(message.trim())){await newConversation();return;}
+  if(privateMode)return transmitPrivate(message,options);
   // Claim the user action before memory, attachments or preview can await.
   // Enter+click, voice+click, and re-entrant UI events then share one request.
   if (dispatchReserved || running){
@@ -1178,6 +1453,8 @@ async function transmit(message, options = {}){
   const originChat=options.chat||chatRef();
   const voiceTurn=options.voice===true;
   let streamedAnswer='';
+  let chunkedSpeech=false, playback=Promise.resolve(), synthesis=Promise.resolve();
+  const speechTurn=++speechEpoch;
   try {
     if (await handleLocalCommand(message)){ dispatchReserved = false; return; }
   } catch(error) {
@@ -1212,7 +1489,7 @@ async function transmit(message, options = {}){
   }
   if(sameChat(originChat)){showView('chat');resetSteps(message);watchPc(message);answer='';}
   running = true; firstDelta = false;
-  speakThisRun = options.speak !== false && !liveReady && !voiceTurn && !convo;
+  speakThisRun = options.speak !== false && !liveReady && !voiceTurn && (!convo || sameChat(liveChat));
   dispatchReserved = false;
   if(sameChat(originChat))setUserText(message.trim().slice(0,90));
 
@@ -1256,13 +1533,25 @@ async function transmit(message, options = {}){
         if(line){
           const ev=JSON.parse(line);
           if(ev.t==='delta')streamedAnswer+=ev.text||'';
+          if(ev.speech_chunk && options.speak !== false && !liveReady && (voiceTurn || speakThisRun || chunkedSpeech)){
+            chunkedSpeech=true;
+            speakThisRun=false;
+            const words=cleanForSpeech(ev.text).slice(0,700);
+            const ready=synthesis.then(()=>words && !muted && RT.tts && speechTurn===speechEpoch
+              ? fetchSpeechAudio(words) : null).catch(error=>({error}));
+            synthesis=ready;
+            playback=playback.then(()=>{
+              const target=voiceTurn ? liveChat?.chat_id===originChat.chat_id && convo : sameChat(originChat);
+              if(target && speechTurn===speechEpoch) return speak(ev.text, ready);
+            });
+          }
           if(sameChat(originChat)){
             if(ev.t==='delta')answer=streamedAnswer.slice(0,-(ev.text||'').length)||'';
             if(ev.t==='complete')answer=streamedAnswer;
             handle(ev);
           }
           if(voiceTurn&&convo&&liveChat?.project_id===originChat.project_id&&liveChat?.chat_id===originChat.chat_id){
-            if(ev.t==='complete')speakDone=speak(streamedAnswer);
+            if(ev.t==='complete' && !chunkedSpeech)speakDone=speak(streamedAnswer);
             if(ev.t==='error')showToast(ev.message||'Voice action failed','error');
           }
         }
@@ -1285,7 +1574,7 @@ async function transmit(message, options = {}){
   finishSteps();
   scheduleJobPoll(1500);
   loadWorkspace();
-  await speakDone;                 // don't return until Zuzu has finished talking
+  await (chunkedSpeech ? playback : speakDone);
 }
 
 function firstMediaReference(text){
@@ -1378,6 +1667,8 @@ function renderAnswer(finaldone){
   const el = $('#response');
   el.innerHTML = esc(answer) + (finaldone ? '' : '<span class="cur"></span>');
   el.scrollTop = el.scrollHeight;
+  if(/(?:😂|🤣|هههه|haha|lol)/i.test(answer))window.ZuzuAvatar?.setExpression('laugh',1800);
+  else if(finaldone&&/(?:😠|😡|زعلان|للأسف|angry|unfortunately)/i.test(answer))window.ZuzuAvatar?.setExpression('frown',2200);
 }
 
 function cleanForSpeech(text){
@@ -1410,7 +1701,27 @@ const SILENCE=900, MIN_TURN_MS=350, MAX_TURN_MS=18000, NO_SPEECH_MS=10000;
 let liveWs=null, liveInputCtx=null, liveOutputCtx=null, liveProcessor=null;
 let liveSource=null, liveReady=false, liveSpeaking=false, livePlayAt=0;
 let liveSources=new Set(), bargeFrames=0, wakeLock=null, voiceWanted=false, liveLastMessageAt=0;
+let liveInterruptPendingUntil=0;
+let liveLastBargeAt=0;
+function liveBargeFrame(rms, frames){
+  // A 4096-sample buffer is roughly 85 ms on a 48 kHz phone microphone.
+  // Two speech frames stop playback promptly; echo cancellation is enabled on the track.
+  return rms > 0.028 ? frames + 1 : 0;
+}
+function liveBargeCaptureFrame(now, rms, holdUntil, active){
+  if (!active) return {holdUntil, active};
+  if (rms > 0.018) holdUntil = now + 900;
+  if (now >= holdUntil + 500) active = false;
+  return {holdUntil, active};
+}
+function liveAudioFrameMode(now, holdUntil, botBlocked, suppressed, muted){
+  if (botBlocked || suppressed || muted) return '';
+  if (now < holdUntil) return 'mic';
+  // Send a short end-of-turn tail for server VAD, then stop uploading silence.
+  return holdUntil > 0 && now < holdUntil + 500 ? 'tail' : '';
+}
 let liveBridge=null, liveAnswerStarted=false;
+let liveRoute=null, liveRouteFailure='';
 let liveConnecting=false, liveConnectTimer=null, liveFailedUntil=0, ttsFailed=false, liveConnectEpoch=0;
 
 function useVoiceFallback(reason){
@@ -1461,7 +1772,12 @@ function playLivePcm(encoded, rate=24000){
   const pcm = new Int16Array(bytes.buffer);
   const audio = liveOutputCtx.createBuffer(1, pcm.length, rate);
   const channel = audio.getChannelData(0);
-  for (let i=0; i<pcm.length; i++) channel[i] = pcm[i] / 32768;
+  let energy=0,samples=0;
+  for (let i=0; i<pcm.length; i++) {
+    channel[i] = pcm[i] / 32768;
+    if(i%64===0){energy+=channel[i]*channel[i];samples++;}
+  }
+  window.ZuzuAvatar?.setAudioLevel(Math.sqrt(energy/Math.max(1,samples)));
   const src = liveOutputCtx.createBufferSource();
   src.buffer = audio; src.connect(window.calmSession ? calmVoiceChain(liveOutputCtx) : liveOutputCtx.destination);
   liveSources.add(src);
@@ -1494,24 +1810,36 @@ async function holdScreenAwake(){
   catch(_){ wakeLock = null; }
 }
 
-async function executeLiveAction(request, signal){
+function executeLiveAction(request, signal){
   const originChat=liveChat?{...liveChat}:chatRef();
   if (!liveUserTurn.trim() && request) liveUserTurn = String(request).trim();
-  await persistLiveTurn().catch(()=>{});
   const requestId=rid();
   voiceResults.expect(requestId,originChat,voiceTurnSeq);
   log('tool', 'HERMES', 'Executing voice action');
   resetSteps(request); watchPc(request);
   setState('running','WORKING','Hermes is handling your request');
-  const started=Date.now();
   serverBusy=true;
+  // Answer the Live tool call now so Zuzu can keep talking. The actual action
+  // continues in the background and its result is delivered to this same call.
+  runLiveAction(request,null,originChat,requestId).catch(e=>{
+    const message=String(e.message||e).slice(0,500);
+    voiceResults.complete(requestId,{run_id:requestId,error:message});
+    log('error','HERMES',message);
+  });
+  return {status:'working',run_id:requestId,
+    instruction:'Tell the user briefly that the task is running, then keep listening and answer follow-up conversation. Do not claim completion or repeat this action. Its real result will arrive as a separate notification.'};
+}
+
+async function runLiveAction(request, signal, originChat, requestId){
+  await persistLiveTurn().catch(()=>{});
+  const started=Date.now();
   const tick=setInterval(()=>{
     if(sameChat(originChat)&&!liveSpeaking)$('#strun').textContent=`Hermes working · ${Math.floor((Date.now()-started)/1000)}s`;
   },1000);
   try{
   const response = await fetch('/api/run', {
     method:'POST', headers:apiHeaders({'content-type':'application/json'}),
-    body:JSON.stringify({message:request, ...originChat, request_id:requestId, client_context: clientDeviceContext(), system: clientContextSystemText()}), signal
+    body:JSON.stringify({message:request,hermes_task:true, ...originChat, request_id:requestId, client_context: clientDeviceContext(), system: clientContextSystemText()}),keepalive:true
   });
   if (!response.ok){
     voiceResults.forget(requestId);
@@ -1541,8 +1869,6 @@ async function executeLiveAction(request, signal){
     answer=result;renderAnswer();showMediaFromAnswer(result);
   }
   const outcome={run_id:requestId,result:result.slice(0,12000),instruction:'Report this outcome faithfully in your saved persona and conversation language, then keep listening. Do not infer success if it reports refusal, missing tools or failure.'};
-  const tracked=voiceResults.items?.find(x=>x.id===requestId);
-  if(tracked)tracked.turnSeq=voiceTurnSeq;
   voiceResults.complete(requestId,outcome);
   return outcome;
   }catch(e){
@@ -1576,9 +1902,13 @@ async function startGeminiLive(){
     renderVoiceConversation();
     setState('running','CONNECTING','Gemini native audio…');
     const auth = await fetch('/api/live-token', {
-      method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify({...liveChat,client_context: clientDeviceContext(), system: clientContextSystemText(), ...(window.calmSession ? {purpose:'calm', voice:window.calmSession.voice} : {})})
+      method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify(privateMode
+        ? {private:true,route_id:liveRoute?.id||'',route_failure:liveRouteFailure}
+        : {...liveChat,route_id:liveRoute?.id||'',route_failure:liveRouteFailure,client_context: clientDeviceContext(), system: clientContextSystemText(), ...(window.calmSession ? {purpose:'calm', voice:window.calmSession.voice} : {})})
     }).then(async r => { const data=await r.json(); if(!r.ok) throw new Error(data.error||`HTTP ${r.status}`); return data; });
     if(connectEpoch!==liveConnectEpoch)return;
+    liveRoute=auth.route||null;liveRouteFailure='';
+    if(liveRoute){$('#voiceRouteSummary').textContent=`Active Live: ${liveRoute.tier.toUpperCase()} · ${auth.model}${liveRoute.reason?' · '+liveRoute.reason:''}`;log('voice','VOICE ROUTE',`${liveRoute.tier} · ${auth.model}`);}
     const acquiredStream = await navigator.mediaDevices.getUserMedia(
       {audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}});
     if(connectEpoch!==liveConnectEpoch){acquiredStream.getTracks().forEach(t=>t.stop());return;}
@@ -1606,7 +1936,7 @@ async function startGeminiLive(){
     liveConnectTimer=setTimeout(() => {
       if (connectedSocket === liveWs && !liveReady) useVoiceFallback('connection timed out');
     }, 12000);
-    liveBridge = new HermesVoiceBridge(executeLiveAction, message => {
+    liveBridge = privateMode ? null : new HermesVoiceBridge(executeLiveAction, message => {
       if (connectedSocket === liveWs && connectedSocket.readyState === WebSocket.OPEN){
         connectedSocket.send(JSON.stringify(message));
         for(const item of message.toolResponse?.functionResponses||[]){
@@ -1626,38 +1956,53 @@ async function startGeminiLive(){
         liveReconnectAttempts = 0;
         liveReady = true; convo = true; suppress = false;
         renderVoiceConversation();
-        sessionStorage.setItem('jarvis-voice-resume','1');
+        if(!privateMode)sessionStorage.setItem('jarvis-voice-resume','1');
         $('#mic').classList.add('on'); $('#mic').textContent = 'Listening';
         setState('listening','LISTENING','تفضّل، أنا سامعاك');
-        log('voice','VOICE',`${auth.model} · ${auth.voice} · Hermes actions connected`);
+        log('voice','VOICE',`${auth.model} · ${auth.voice} · ${privateMode?'private conversation; tools off':'Hermes actions connected'}`);
         liveSource = liveInputCtx.createMediaStreamSource(micStream);
         liveProcessor = liveInputCtx.createScriptProcessor(4096, 1, 1);
         const silent = liveInputCtx.createGain(); silent.gain.value = 0;
-        let userHoldUntil = 0;
+        let userHoldUntil = 0, bargeCapture = false, bargeLead = null;
         liveProcessor.onaudioprocess = e => {
           if (!liveReady || liveWs?.readyState !== WebSocket.OPEN) return;
           const samples = e.inputBuffer.getChannelData(0);
           let energy = 0;
           for (let i=0; i<samples.length; i++) energy += samples[i] * samples[i];
           const rms = Math.sqrt(energy / samples.length);
-          const botActive = liveSpeaking || liveSources.size > 0 || (Date.now() - livePlaybackEndedAt < 800);
-          if (!botActive && rms > 0.018){
-            liveUserAudioAt = Date.now();
-            userHoldUntil = Date.now() + 900;
+          const now = Date.now();
+          const capture = liveBargeCaptureFrame(now, rms, userHoldUntil, bargeCapture);
+          userHoldUntil = capture.holdUntil; bargeCapture = capture.active;
+          const botActive = liveSpeaking || liveSources.size > 0 || (now - livePlaybackEndedAt < 800);
+          if ((!botActive || bargeCapture) && rms > 0.018){
+            liveUserAudioAt = now;
+            userHoldUntil = now + 900;
           }
           if (liveSpeaking || liveSources.size > 0){
-            bargeFrames = rms > 0.35 ? bargeFrames + 1 : 0;
-            if (bargeFrames >= 8){
+            bargeFrames = liveBargeFrame(rms, bargeFrames);
+            if (bargeFrames === 1) bargeLead = samples.slice();
+            if (bargeFrames >= 2 && !micMuted){
               liveResponseEpoch++;
               voiceResults.resetDelivery();
               stopLivePlayback();
-              userHoldUntil = Date.now() + 1200;
+              bargeCapture = true;
+              liveInterruptPendingUntil = now + 1200;
+              liveLastBargeAt = now;
+              liveUserAudioAt = now;
+              userHoldUntil = now + 900;
+              if (bargeLead){
+                liveWs.send(JSON.stringify({realtimeInput:{audio:{
+                  data:floatToPcm16Base64(bargeLead, liveInputCtx.sampleRate),mimeType:'audio/pcm;rate=16000'}}}));
+                bargeLead = null;
+              }
               setState('listening','LISTENING','interrupted · listening');
               log('voice','VOICE','barge-in detected · response stopped');
             }
           }
-          const muteToServer = botActive || serverBusy || suppress || micMuted || Date.now() >= userHoldUntil;
-          const outSamples = muteToServer ? new Float32Array(samples.length) : samples;
+          const frameMode = liveAudioFrameMode(now, userHoldUntil,
+            botActive && !bargeCapture, suppress, micMuted);
+          if (!frameMode) return;
+          const outSamples = frameMode === 'mic' ? samples : new Float32Array(samples.length);
           const data = floatToPcm16Base64(outSamples, liveInputCtx.sampleRate);
           liveWs.send(JSON.stringify({realtimeInput:{audio:{data,mimeType:'audio/pcm;rate=16000'}}}));
         };
@@ -1669,13 +2014,14 @@ async function startGeminiLive(){
       const content = msg.serverContent;
       if (!content) return;
       if (content.inputTranscription?.text){
-        if (liveSpeaking || liveSources.size > 0 || (Date.now() - livePlaybackEndedAt < 750)) return;
+        if ((liveSpeaking || liveSources.size > 0 || (Date.now() - livePlaybackEndedAt < 750))
+            && Date.now() - liveLastBargeAt > 2000) return;
         if (!liveUserTurn.trim()) voiceTurnSeq++;
         liveUserTurn += content.inputTranscription.text;
         if(sameChat(liveChat))setUserText(content.inputTranscription.text.slice(0,90));
         sendLiveVisualFrame(content.inputTranscription.text.slice(0,80));
       }
-      if (content.outputTranscription?.text){
+      if (content.outputTranscription?.text && Date.now() >= liveInterruptPendingUntil){
         liveAssistantTurn += content.outputTranscription.text;
         if(sameChat(liveChat)){
           if (!liveAnswerStarted) { answer=''; liveAnswerStarted=true; }
@@ -1683,9 +2029,10 @@ async function startGeminiLive(){
         }
       }
       for (const part of (content.modelTurn?.parts || [])) {
-        if (part.inlineData?.data) playLivePcm(part.inlineData.data, 24000);
+        if (part.inlineData?.data && Date.now() >= liveInterruptPendingUntil) playLivePcm(part.inlineData.data, 24000);
       }
       if (content.turnComplete){
+        liveInterruptPendingUntil = 0;
         const delivered=[...voiceResults.sent], responseEpoch=liveResponseEpoch;
         liveReconnectAttempts=0;
         dispatchReserved=false;
@@ -1705,7 +2052,7 @@ async function startGeminiLive(){
         setTimeout(finishPlayback, delay + 30);
       }
       if (content.interrupted){
-        if ((liveSpeaking || liveSources.size > 0) && bargeFrames < 4) return;
+        liveInterruptPendingUntil = 0;
         liveResponseEpoch++;
         voiceResults.resetDelivery();
         dispatchReserved=false;
@@ -1718,6 +2065,11 @@ async function startGeminiLive(){
     liveWs.onerror = () => log('error','VOICE','Gemini Live connection error');
     liveWs.onclose = event => {
       if (connectedSocket !== liveWs) return;
+      const reason=event.reason||'';
+      const quota=/quota|resource.?exhausted|credits are depleted|insufficient credits|429/i.test(reason);
+      if(quota&&liveRoute?.tier==='free')liveRouteFailure=reason;
+      else if(quota&&liveRoute?.tier==='paid'){useVoiceFallback('Paid account quota exhausted; no further account switching');return;}
+      if(event.code===1008&&!quota){useVoiceFallback(reason||'Model or authentication rejected');return;}
       if(voiceWanted&&liveReconnectAttempts<5){
         liveReconnectAttempts++;
         stopConvo(false);
@@ -1734,6 +2086,23 @@ async function startGeminiLive(){
 
 // ── voice out ──
 let muted = false, player = null, speakResolve = null, liveTts = null, liveTtsFailedUntil = 0;
+let primed=false, priming=false, releaseReplyAudio=()=>{};
+function primeReplyAudio(){
+  if(primed || priming || navigator.userActivation?.isActive===false) return;
+  player ||= new Audio();
+  if(player.src) return;
+  // A tiny silent PCM WAV unlocks this same media element during the tap.
+  player.src='data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==';
+  priming=true;
+  player.play().then(()=>{primed=true;}).catch(()=>{}).finally(()=>{
+    priming=false;
+    if(player.src.startsWith('data:')) player.removeAttribute('src');
+  });
+}
+function fetchSpeechAudio(text){
+  return fetch('/api/speak',{method:'POST',headers:apiHeaders({'content-type':'application/json'}),
+    body:JSON.stringify({text})}).then(r=>r.ok?r.blob():Promise.reject(new Error('Speech service HTTP '+r.status)));
+}
 
 // Read a typed reply with the same Gemini native-audio model and voice as voice chat.
 // Resolves true once the audio has finished playing, false if nothing was spoken.
@@ -1792,7 +2161,40 @@ async function speakWithLive(text){
   });
 }
 
+let speechEpoch=0;
+let endBargeMonitor = () => {};
+function monitorInterruption(){
+  endBargeMonitor();
+  if (!convo || liveReady || micMuted) return;
+  if (analyser && micStream){
+    let frames = 0;
+    const timer = setInterval(() => {
+      if (!analyser || micMuted) return;
+      analyser.getByteTimeDomainData(vdata);
+      let energy = 0;
+      for (const sample of vdata) energy += ((sample - 128) / 128) ** 2;
+      frames = Math.sqrt(energy / vdata.length) > Math.max(0.035, threshold * 2) ? frames + 1 : 0;
+      if (frames >= 3) stopSpeech();
+    }, 40);
+    endBargeMonitor = () => { clearInterval(timer); endBargeMonitor = () => {}; };
+  } else if (SpeechRecognition){
+    const listener = new SpeechRecognition();
+    listener.lang = 'ar-EG';
+    listener.continuous = true;
+    listener.interimResults = true;
+    listener.onresult = event => {
+      const heard = event.results[event.resultIndex][0].transcript.trim();
+      if (!micMuted && heard && !answer.toLowerCase().includes(heard.toLowerCase())) stopSpeech();
+    };
+    endBargeMonitor = () => { listener.onresult = null; try { listener.abort(); } catch {} endBargeMonitor = () => {}; };
+    try { listener.start(); } catch {}
+  }
+}
+
 function stopSpeech(){
+  releaseReplyAudio();
+  speechEpoch++;
+  endBargeMonitor();
   if (player){ try{player.pause();}catch(_){} }
   speechSynth?.cancel();
   liveTts?.stop();
@@ -1800,7 +2202,7 @@ function stopSpeech(){
   if (speakResolve){ const r = speakResolve; speakResolve = null; r(); }
 }
 
-function speak(text){
+function speak(text, prepared=null){
   return new Promise(resolve => {
     const voiceStarted=performance.now();
     text = cleanForSpeech(text);
@@ -1821,15 +2223,16 @@ function speak(text){
       });
       return;
     }
-    speakFallback(spoken, voiceStarted, resolve);
+    speakFallback(spoken, voiceStarted, resolve, prepared);
   });
 }
 
-function speakFallback(spoken, voiceStarted, resolve){
+function speakFallback(spoken, voiceStarted, resolve, prepared=null){
   if (!RT.tts && RT.browserTts && speechSynth){
     try{
       speechSynth.cancel();
       const u = new SpeechSynthesisUtterance(spoken);
+      applyBrowserVoice(u);
       u.lang = /[\u0600-\u06ff]/.test(spoken) ? 'ar-EG' : 'en-US';
       u.rate = 0.95; u.pitch = 0.82; u.volume = 1;
       document.body.classList.add('speaking');
@@ -1840,24 +2243,41 @@ function speakFallback(spoken, voiceStarted, resolve){
     }catch(_){ return resolve(); }
   }
   if (!RT.tts) return resolve();
-  fetch('/api/speak', {method:'POST', headers:apiHeaders({'content-type':'application/json'}),
-                       body: JSON.stringify({text:spoken})})
-    .then(r => r.ok ? r.blob() : Promise.reject())
+  (prepared || fetchSpeechAudio(spoken))
     .then(blob => {
+      if (speakResolve !== resolve) return;
+      if (!blob) return resolve();
+      if (blob.error) throw blob.error;
       log('latency','VOICE',`speech audio ready after ${Math.round(performance.now()-voiceStarted)}ms`);
       const url = URL.createObjectURL(blob);
       if (player) player.pause();
-      player = new Audio(url);
+      player ||= new Audio();
+      player.src=url;
       document.body.classList.add('speaking');
-      const done = () => { document.body.classList.remove('speaking');
+      player.onplaying = monitorInterruption;
+      const done = () => { endBargeMonitor(); document.body.classList.remove('speaking');
+        $('#playReply').hidden=true; releaseReplyAudio=()=>{};
+        player.onended=null; player.onerror=null;
         URL.revokeObjectURL(url); resolve(); };
+      releaseReplyAudio=done;
       player.onended = done; player.onerror = done;
-      return player.play();
+      return player.play().catch(error=>{
+        if(error.name!=='NotAllowedError'){done();throw error;}
+        document.body.classList.remove('speaking');
+        const button=$('#playReply');
+        button.hidden=false;
+        button.onclick=()=>player.play().then(()=>{button.hidden=true;}).catch(()=>showToast('تعذّر تشغيل الصوت على الجهاز','error'));
+      });
     })
-    .catch(() => {
-      ttsFailed=true; RT.tts=false;
+    .catch(error => {
+      log('error','VOICE','Speech playback failed; the configured voice will retry on the next reply.');
+      if (WS?.settings?.conversationMode === 'direct'){
+        showToast(error.name === 'NotAllowedError' ? 'المتصفح منع تشغيل الصوت' : 'تعذّر تشغيل صوت زوزو: ' + error.message, 'error');
+        return resolve();
+      }
       if (!speechSynth) return resolve();
       const u = new SpeechSynthesisUtterance(spoken);
+      applyBrowserVoice(u);
       u.lang = /[\u0600-\u06ff]/.test(spoken) ? 'ar-EG' : 'en-US';
       u.onend = u.onerror = () => { document.body.classList.remove('speaking'); resolve(); };
       document.body.classList.add('speaking');
@@ -1885,6 +2305,7 @@ function toggleMicMute(){
 
 // ── start / stop the whole conversation ──
 async function micToggle(){
+  primeReplyAudio();
   if (liveConnecting){ stopConvo(); return; }
   if (convo){ stopConvo(); return; }
   liveChat=liveChat||chatRef();
@@ -1922,12 +2343,16 @@ async function micToggle(){
 }
 
 function stopConvo(manual=true){
+  phraseTurn = null;
+  if(manual)speakThisRun=false;
+  stopSpeech();
   liveConnectEpoch++;
   liveResponseEpoch++;
   voiceResults.resetDelivery();
   dispatchReserved=false;
   persistLiveTurn(true);
   if (manual){
+    liveRoute=null;liveRouteFailure='';
     voiceWanted = false; liveChat=null; voiceCallStartedAt=0; voiceTurnSeq=0;
     if (typeof liveReconnectTimer !== 'undefined' && liveReconnectTimer){ clearTimeout(liveReconnectTimer); liveReconnectTimer=null; }
     sessionStorage.removeItem('jarvis-voice-resume');
@@ -1952,10 +2377,10 @@ function stopConvo(manual=true){
   if (actx){ actx.close().catch(()=>{}); actx=null; analyser=null; }
   if (wakeLock){ try{wakeLock.release();}catch(_){} wakeLock=null; }
   document.body.classList.remove('speaking');
-  $('#mic').classList.remove('on'); $('#mic').textContent = 'Zuzu Voice';
-  log('voice','VOICE','conversation closed');
+  $('#mic').classList.remove('on'); $('#mic').textContent = `${avatarDisplayName()} Voice`;
+  log('voice','VOICE',serverBusy?'Voice closed; Hermes task continues independently.':'Voice closed');
   if (wakeWanted) setTimeout(startWakeListener, 900);
-  setState('', 'READY', '');
+  setState(serverBusy?'running':'',serverBusy?'WORKING':'READY',serverBusy?'Voice off · Hermes task continues':'');
   renderVoiceConversation();
 }
 
@@ -1996,14 +2421,49 @@ function startBrowserRecognition(){
 }
 
 // ── one server-side ElevenLabs listening turn ──
+let phraseTurn = null;
+function startRecorder(){
+  chunks = [];
+  recorder = new MediaRecorder(micStream, pickMime());
+  recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+  recorder.onstop = ship;
+  recorder.start(250);
+}
+
+async function transcribeClip(blob){
+  const response = await fetch('/api/listen', {method:'POST',
+    headers:apiHeaders({'content-type':blob.type||'audio/webm'}), body:blob});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+  return (result.text || '').trim();
+}
+
+function sendPhrase(){
+  const turn = phraseTurn;
+  const current = recorder;
+  turn.hasSpeech = false;
+  current.onstop = () => {
+    if (phraseTurn !== turn || !convo || current._cancel) return;
+    const blob = new Blob(chunks, {type:current.mimeType});
+    startRecorder();
+    turn.segmentStart = performance.now();
+    // Keep each independently decodable clip for one retry if its upload fails.
+    const part = {blob, text:null};
+    turn.parts.push(part);
+    part.pending = transcribeClip(blob).then(text => {
+      part.text = text;
+      if (turn === phraseTurn && sameChat(liveChat)) setUserText(turn.parts.map(p=>p.text||'').join(' ').trim().slice(-90));
+    }).catch(() => {});
+  };
+  current.stop();
+}
+
 function beginTurn(){
   if (!convo || suppress || !micStream) return;
   chunks = []; spoke = false; peak = 0;
   floorSum = 0; floorN = 0; calibrating = true; threshold = 0.02; speechFrames = 0;
-  recorder = new MediaRecorder(micStream, pickMime());
-  recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
-  recorder.onstop = ship;
-  recorder.start(250);                          // timeslice → data flows reliably
+  phraseTurn = RT.googleStt ? {parts:[], hasSpeech:false, segmentStart:performance.now()} : null;
+  startRecorder();
   turnStart = loudAt = performance.now();
   setState('listening','LISTENING','listening…');
   if (!vad) vad = setInterval(vtick, 40);
@@ -2033,7 +2493,7 @@ function vtick(){
   const rms = Math.sqrt(s/vdata.length);
   const t = performance.now();
   peak = Math.max(peak, rms);
-  meter(rms);
+  if (!phraseTurn?.parts.some(p=>p.text)) meter(rms);
 
   // first 300ms: measure the room's noise floor, set a threshold just above it
   if (calibrating){
@@ -2047,10 +2507,13 @@ function vtick(){
   }
 
   if (rms > threshold){
+    if (phraseTurn) phraseTurn.hasSpeech = true;
     loudAt = t;
     if (!spoke && ++speechFrames >= 3){ spoke = true; log('voice','VOICE','speech detected'); }
   } else if (spoke && t - loudAt > SILENCE){
     return endTurn('silence');
+  } else if (spoke && phraseTurn?.hasSpeech && t - loudAt > 240 && t - phraseTurn.segmentStart > 650){
+    return sendPhrase();
   } else if (!spoke){
     speechFrames = 0;
   }
@@ -2061,12 +2524,13 @@ function vtick(){
 }
 
 async function ship(){
+  const turn = phraseTurn;
   const originChat=liveChat?{...liveChat}:null;
   const cancel = recorder?._cancel;
   const blob = new Blob(chunks, {type: recorder?.mimeType || 'audio/webm'}); chunks=[];
   if (cancel){ return; }
   // no speech heard, too short, or too small — just listen again, don't ship ambient noise
-  if (!spoke || blob.size < 1400 || performance.now()-turnStart < MIN_TURN_MS){
+  if (!spoke || (!turn?.parts.length && blob.size < 1400) || performance.now()-turnStart < MIN_TURN_MS){
     if (convo && !suppress) beginTurn();
     return;
   }
@@ -2074,11 +2538,13 @@ async function ship(){
   log('voice','VOICE',`uploading ${Math.round(blob.size/1024)}KB to server STT`);
   const t0 = performance.now();
   try {
-    const response = await fetch('/api/listen', {method:'POST',
-      headers:apiHeaders({'content-type':blob.type||'audio/webm'}), body:blob});
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-    const text = (result.text||'').trim();
+    const tail = !turn?.parts.length || turn.hasSpeech ? transcribeClip(blob) : Promise.resolve('');
+    const phrases = (turn?.parts||[]).map(async part => {
+      await part.pending;
+      return part.text ?? transcribeClip(part.blob);
+    });
+    const text = (await Promise.all([...phrases, tail])).filter(Boolean).join(' ');
+    if (turn && turn !== phraseTurn) return;
     const ms = Math.round(performance.now() - t0);
     if (!text){
       log('voice','VOICE','No words recognized; listening again');
@@ -2167,7 +2633,7 @@ function sendFromInput(){
   if (!raw && !armed) return;
   const full = (armed && !raw.startsWith('/')) ? `${armed} ${raw}` : (raw || armed);
   $('#input').value = ''; $('#input').placeholder = 'Message Zuzu'; disarm(); $('#tip').textContent = defaultTip;
-  log('send','SEND',`transmit: ${full}`);
+  if(!privateMode)log('send','SEND',`transmit: ${full}`);
   transmit(full);
 }
 $('#run').onclick = sendFromInput;
@@ -2188,26 +2654,30 @@ function isBusy(){
   return running || serverBusy || convo || liveConnecting || !!liveTts || liveSpeaking
     || document.body.classList.contains('speaking') || !!(player && !player.paused) || !!speechSynth?.speaking;
 }
-function stopEverything(){
-  if (running || serverBusy){
-    fetch('/api/cancel', {method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify({client_context: clientDeviceContext(), system: clientContextSystemText(), ...(window.calmSession ? {purpose:'calm', voice:window.calmSession.voice} : {})})}).catch(()=>{});
-  }
-  if (activeController) activeController.abort();
+function stopVoiceOnly(){
+  speakThisRun=false;
   stopSpeech();
-  if (convo || liveConnecting) stopConvo();
-  serverBusy = false;
-  setState('', 'STOPPED', 'stopped by you');
-  setTag('', 'IDLE');
-  log('note','STOP','stopped the running request, speech and voice');
+  if(convo||liveConnecting||voiceWanted)stopConvo();
+  setState(serverBusy||running?'running':'',serverBusy||running?'WORKING':'READY',serverBusy||running?'Voice off · task continues in the conversation':'Voice off');
   refreshStopButton();
 }
-function refreshStopButton(){ const b=$('#stopBtn'); if (b) b.hidden = !isBusy(); }
-$('#stopBtn').onclick = stopEverything;
-setInterval(refreshStopButton, 250);
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !isBusy()) return;
-  e.preventDefault();
-  stopEverything();
+function cancelTask(){
+  if(!running&&!serverBusy)return;
+  fetch('/api/cancel',{method:'POST',headers:apiHeaders({'content-type':'application/json'}),body:'{}'}).catch(()=>{});
+  if(activeController)activeController.abort();
+  log('note','TASK','Task cancellation requested. Voice connection is unchanged.');
+  setState(convo?'listening':'','CANCELLING TASK','Waiting for Hermes to stop');
+}
+function refreshStopButton(){
+  const b=$('#stopBtn');if(b)b.hidden=!(convo||liveConnecting||voiceWanted||liveSpeaking||!!liveTts||document.body.classList.contains('speaking')||!!(player&&!player.paused)||!!speechSynth?.speaking);
+  const task=$('#cancelTaskBtn');if(task)task.hidden=!(running||serverBusy);
+}
+$('#stopBtn').onclick=stopVoiceOnly;
+$('#cancelTaskBtn').onclick=cancelTask;
+setInterval(refreshStopButton,250);
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(convo||liveConnecting||voiceWanted||document.body.classList.contains('speaking')){e.preventDefault();stopVoiceOnly();}
 });
 $('#mute').onclick = () => {
   muted = !muted; const b=$('#mute');
@@ -2297,7 +2767,7 @@ scheduleJobPoll(12000);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden'){
-    if (convo || voiceWanted) sessionStorage.setItem('jarvis-voice-resume','1');
+    if (!privateMode && (convo || voiceWanted)) sessionStorage.setItem('jarvis-voice-resume','1');
     scheduleJobPoll();
     return;
   }
@@ -2318,7 +2788,8 @@ if ('serviceWorker' in navigator){
 // ══════════ boot and non-blocking status refresh ══════════
 let bootLogged = false;
 function renderStatus(s){
-  RT.tts = s.tts !== 'browser' && !ttsFailed; RT.stt = s.stt === 'elevenlabs' || s.stt === 'local';
+  RT.tts = s.tts !== 'browser' && !ttsFailed; RT.stt = ['gemini','elevenlabs','deepgram','local'].includes(s.stt);
+  RT.googleStt = s.stt === 'gemini';
   RT.live = !!s.live_voice && Date.now() >= liveFailedUntil; RT.liveModel = s.live_model || '';
   RT.browserStt = !!SpeechRecognition; RT.browserTts = !!speechSynth;
   const hermesReady = !!s.hermes_connected;
@@ -2326,9 +2797,9 @@ function renderStatus(s){
   const hermesLabel = hermesReady ? 'Connected' : (hermesChecking ? 'Checking' : 'Offline');
   const providerName = s.provider === 'gemini' ? 'Gemini' : (s.provider || 'profile model');
   const modeName={hybrid:'Hybrid',hermes:'Hermes Only',direct:'Direct Model'}[s.conversation_mode]||'Hybrid';
-  const brain = s.runtime === 'direct' ? `Direct · ${providerName}` : (s.runtime === 'hermes' ? `${modeName} · ${providerName}` : 'Core offline');
-  const ttsLabel = s.tts === 'gemini' ? 'Gemini TTS' : (RT.tts ? 'ElevenLabs TTS' : 'Browser TTS');
-  const sttLabel = RT.live ? 'Gemini Live' : (s.stt === 'local' ? 'Local STT' : (RT.stt ? 'ElevenLabs STT' : (RT.browserStt ? 'Browser STT' : 'Text only')));
+  const brain = s.runtime === 'direct' ? `Direct · ${providerName}` : (s.runtime === 'hermes' ? (s.live_voice ? `Gemini Live + Hermes · ${providerName}` : `${modeName} · ${providerName}`) : 'Core offline');
+  const ttsLabel = ({gemini:'Gemini TTS',kokoro:'Kokoro',elevenlabs:'ElevenLabs TTS',deepgram:'Deepgram Flux'})[s.tts] || 'Browser TTS';
+  const sttLabel = RT.live ? 'Gemini Live' : ({gemini:'Gemini STT',local:'Local STT',elevenlabs:'ElevenLabs STT',deepgram:'Deepgram Nova 3'}[s.stt] || (RT.browserStt ? 'Browser STT' : 'Text only'));
   sys('gw', 'Online', 'ok');
   sys('hermes', hermesLabel, hermesReady ? 'ok' : (hermesChecking ? '' : 'warn'));
   const hasActiveOperation = renderActiveOperation(s.active_operation, 'status');
@@ -2336,14 +2807,15 @@ function renderStatus(s){
   lastStatus = s;
   renderCommandCenterStatus(s);
   if (!hasActiveOperation) sys('brain', brain, s.runtime === 'mock' ? 'warn' : 'ok');
-  sys('voice', `${sttLabel} / ${ttsLabel}`, (RT.browserStt||RT.stt) ? 'ok' : 'warn');
+  const voiceStatus=RT.live ? `Gemini Live · ${liveReady?'connected':liveConnecting?'connecting':'configured'}${liveRoute?' · '+liveRoute.tier+' · '+liveRoute.model:''}` : `${sttLabel} / ${ttsLabel}`;
+  sys('voice', voiceStatus, RT.live || RT.browserStt || RT.stt ? 'ok' : 'warn');
   sys('profile', s.profile || 'default');
   sys('runtime', brain, (s.runtime === 'mock' || (!hermesReady && !hermesChecking)) ? 'warn' : 'ok');
   sys('clock', now());
   $('#top-gw').textContent = 'Zuzu online';
   $('#top-hermes').textContent = `Hermes ${hermesLabel.toLowerCase()}`;
   $('#top-profile').textContent = 'Profile: ' + (s.profile || 'default');
-  $('#top-voice').textContent = `${sttLabel} · ${ttsLabel}`;
+  $('#top-voice').textContent = voiceStatus;
   const activeText = describeActiveOperation(s.active_operation);
   const model = document.querySelector('#core-model'); if (model) model.textContent = activeText || s.model || brain;
   const tools = (s.tools || []).slice(0, 18);
@@ -2353,7 +2825,7 @@ function renderStatus(s){
   if (!bootLogged){
     bootLogged = true;
     log('status','BOOT',`dashboard online · Hermes ${hermesLabel.toLowerCase()} · ${s.runtime} conversation · profile=${s.profile || 'default'}`);
-    log('voice','VOICE',`channel ready — ${sttLabel} / ${ttsLabel}`);
+    log('voice','VOICE',`configured — ${voiceStatus}; backup ${s.stt||'unavailable'} / ${s.tts||'unavailable'}`);
   }
   if (!convo && !liveReady) $('#mic').textContent = RT.live ? 'Zuzu Voice' : (RT.stt ? 'Voice live' : 'Zuzu Voice');
   if (!hasActiveOperation && !running && !convo) setState('', 'READY', '');
@@ -2366,7 +2838,10 @@ async function refreshStatus(attempt = 0){
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const status = await response.json();
     renderStatus(status);
-    $('#healthDetail').textContent=`Dashboard online · Hermes ${status.hermes_connected?'connected':'offline'} via ${status.transport||'CLI'} (${status.hermes_detail||'no detail'}) · voice ${status.stt||'unavailable'} / ${status.tts||'unavailable'} · check ${Math.round(performance.now()-started)}ms`;
+    const voiceDetail=status.live_voice
+      ? `Gemini Live configured${liveReady?' and connected':''}; backup ${status.stt||'unavailable'} / ${status.tts||'unavailable'}`
+      : `separate voice ${status.stt||'unavailable'} / ${status.tts||'unavailable'}`;
+    $('#healthDetail').textContent=`Dashboard online · Hermes ${status.hermes_connected?'connected':'offline'} via ${status.transport||'CLI'} (${status.hermes_detail||'no detail'}) · voice ${voiceDetail} · check ${Math.round(performance.now()-started)}ms`;
     if (status.tools_pending && !(status.tools || []).length && attempt < 20){
       setTimeout(() => refreshStatus(attempt + 1), 900);
     }
@@ -2438,8 +2913,8 @@ function renderCommandCenterStatus(s){
   const hermes = s.hermes_connected ? 'connected' : (s.hermes_pending ? 'checking' : 'offline');
   setPill('#ccPillHermes', s.hermes_connected ? 'ok' : (s.hermes_pending ? '' : 'bad'), `${hermes} · ${s.transport === 'api' ? 'API' : 'CLI'}`);
   setPill('#ccPillBrain', s.runtime === 'hermes' ? 'ok' : 'bad', s.model || s.provider || '—');
-  const voiceText = RT.live ? `Native audio · ${WS?.settings?.voice || ''}` : (s.tts === 'browser' ? 'Browser voice' : `${s.tts} voice`);
-  setPill('#ccPillVoice', RT.live ? 'ok' : '', voiceText);
+  const voiceText = RT.live ? `Gemini Live · ${liveReady?'connected':'configured'} · ${WS?.settings?.voice || ''}` : (s.tts === 'browser' ? 'Browser voice' : `${s.tts} voice`);
+  setPill('#ccPillVoice', liveReady ? 'ok' : '', voiceText);
   const brain = $('#ccBrain');
   if (brain) brain.innerHTML = kv([
     ['Agent', s.hermes_connected ? 'Hermes · connected' : `Hermes · ${hermes}`],
@@ -2684,19 +3159,25 @@ async function playVideo(query){
   return {showing: data.best.title, other_results: data.results.slice(1, 4).map(v => v.title)};
 }
 const PROVIDER_ALIASES = {google:'gemini', gemini:'gemini', claude:'anthropic', anthropic:'anthropic', gpt:'openai', chatgpt:'openai', openai:'openai',
-  openrouter:'openrouter', venice:'venice', ollama:'ollama', local:'ollama', hermes:'hermes', default:'hermes'};
+  openuncensored:'openuncensored', openrouter:'openrouter', venice:'venice', ollama:'ollama', local:'ollama', hermes:'hermes', default:'hermes'};
 async function switchModel(provider, model){
   const combined = `${provider || ''} ${model || ''}`.toLowerCase();
   let key = PROVIDER_ALIASES[String(provider || '').toLowerCase().replace(/[^a-z]/g, '')];
+  if (!key){
+    const wanted=String(provider||'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+    key=Object.keys(WS?.models||{}).find(p=>p.toLowerCase().replace(/[^a-z0-9]+/g,'')===wanted
+      || String(WS?.providers?.[p]?.label||'').toLowerCase().replace(/[^a-z0-9]+/g,'')===wanted);
+  }
   if (!key || !WS?.models?.[key]){
     if (/claude|sonnet|opus|anthropic|4\.6|4-6/.test(combined)) key = 'anthropic';
     else if (/gpt|openai|5\.4/.test(combined)) key = 'openai';
     else if (/gemini|flash|2\.5|google/.test(combined)) key = 'gemini';
+    else if (/openuncensored/.test(combined)) key = 'openuncensored';
     else if (/venice|uncensored|dolphin|qwen/.test(combined)) key = 'venice';
     else if (/openrouter|cydonia/.test(combined)) key = 'openrouter';
     else if (/hermes|default/.test(combined)) key = 'hermes';
   }
-  if (!key || !WS?.models?.[key]) throw new Error(`Unknown provider "${provider}". Use gemini, openai, anthropic, openrouter, venice, ollama or hermes.`);
+  if (!key || !WS?.models?.[key]) throw new Error(`Unknown provider "${provider}". Choose one from the Models page.`);
   const list = WS.models[key] || [];
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   const target = norm(model);
@@ -2974,17 +3455,103 @@ $('#bkBrief')?.addEventListener('click', async () => {
 loadShelf();
 
 // ══════════ image & video creation ══════════
+function mediaModel(kind){
+  const value=$('#'+kind+'Model').value==='other'?$('#'+kind+'Other').value.trim():$('#'+kind+'Model').value;
+  const match=/^(venice|gemini):([A-Za-z0-9._-]+)$/.exec(value);
+  if(!match)throw new Error('Enter a model as provider:model-id, for example venice:chroma');
+  return {provider:match[1],model:match[2]};
+}
+function renderMediaOptions(){
+  const saved=WS?.mediaOptions||{};
+  for(const kind of ['image','video']){
+    const select=$('#'+kind+'Model'),other=$('#'+kind+'Other'),value=saved[kind+'Model']||select.options[0].value;
+    const known=[...select.options].some(o=>o.value===value&&value!=='other');
+    select.value=known?value:'other';other.value=known?'':value;other.hidden=known;
+  }
+  $('#imageAspect').value=saved.imageAspect||'1:1';$('#imageResolution').value=saved.imageResolution||'1K';
+  $('#videoDuration').value=saved.videoDuration||5;$('#videoResolution').value=saved.videoResolution||'480P';
+  $('#videoAspect').value=saved.videoAspect||'16:9';$('#videoAudio').checked=saved.videoAudio!==false;
+  adjustVideoControls();
+  updateMediaPrice();
+}
+function adjustVideoControls(){
+  let choice;try{choice=mediaModel('video');}catch(_){return;}
+  const resolution=$('#videoResolution'),duration=$('#videoDuration');
+  const allowed=choice.provider==='gemini'?['720p','1080p']:choice.model.startsWith('wan-')?['720p','1080p']:['480P','768P','1080P'];
+  const previous=resolution.value;
+  resolution.innerHTML=allowed.map(x=>`<option>${x}</option>`).join('');
+  resolution.value=allowed.includes(previous)?previous:allowed[0];
+  if(choice.provider==='gemini'){duration.min=4;duration.max=8;duration.step=2;if(![4,6,8].includes(Number(duration.value)))duration.value=8;}
+  else if(choice.model.startsWith('wan-')){duration.min=5;duration.max=15;duration.step=5;if(![5,10,15].includes(Number(duration.value)))duration.value=5;}
+  else{duration.min=5;duration.max=15;duration.step=1;if(Number(duration.value)<5||Number(duration.value)>15)duration.value=5;}
+  $('#videoAudio').disabled=choice.provider==='gemini'||choice.model.startsWith('minimax-h3-max-turbo');
+  if($('#videoAudio').disabled)$('#videoAudio').checked=true;
+}
+function mediaOptions(kind){
+  const model=mediaModel(kind);
+  return kind==='image'?{...model,aspectRatio:$('#imageAspect').value,resolution:$('#imageResolution').value,
+    negativePrompt:$('#imageNegative').value.trim()}: {...model,duration:Number($('#videoDuration').value),
+    resolution:$('#videoResolution').value,aspectRatio:$('#videoAspect').value,audio:$('#videoAudio').checked};
+}
+async function saveMediaOptions(){
+  const image=mediaOptions('image'),video=mediaOptions('video');
+  const options={imageModel:`${image.provider}:${image.model}`,imageAspect:image.aspectRatio,imageResolution:image.resolution,
+    videoModel:`${video.provider}:${video.model}`,videoDuration:video.duration,videoResolution:video.resolution,
+    videoAspect:video.aspectRatio,videoAudio:video.audio};
+  await workspaceRequest({action:'save_media_options',options});
+}
+let mediaQuoteSeq=0,mediaQuoteCache={};
+async function updateMediaPrice(){
+  try{
+    const image=mediaOptions('image');
+    const prices={chroma:0.01,'lustify-v8':0.01,'z-image-turbo':0.01};
+    const base=image.provider==='venice'?prices[image.model]:image.model==='gemini-3.1-flash-image'?({ '1K':0.067,'2K':0.101,'4K':0.151 })[image.resolution]:null;
+    const upscale=image.provider==='venice'?({'1K':0,'2K':0.02,'4K':0.08})[image.resolution]||0:0;
+    $('#imagePrice').textContent=base==null?'Price unavailable for this model; check provider billing.':`Estimated total: $${(base+upscale).toFixed(3)}${upscale?' (includes Venice upscale)':''}. Provider billing may vary.`;
+    const video=mediaOptions('video'),seq=++mediaQuoteSeq,box=$('#videoPrice');
+    if(video.provider==='gemini'){
+      const rate=video.model==='veo-3.1-fast-generate-preview'?(video.resolution.toLowerCase()==='1080p'?0.12:0.10):null;
+      box.textContent=rate==null?'Price unavailable for this model.':`Estimated total: $${(rate*video.duration).toFixed(2)} for ${video.duration}s (Google rate, audio on)`;
+      return;
+    }
+    const cacheKey=JSON.stringify(video);
+    const cached=mediaQuoteCache[cacheKey];
+    if(cached&&Date.now()-cached.at<60000){box.textContent=cached.label;return;}
+    box.textContent='Getting Venice quote…';
+    const r=await fetch('/api/media/quote',{method:'POST',headers:apiHeaders({'content-type':'application/json'}),body:JSON.stringify(video)});
+    const data=await r.json();if(seq!==mediaQuoteSeq)return;
+    box.textContent=r.ok?`Venice quote, total: $${Number(data.quote).toFixed(3)} USD`:`Quote unavailable: ${data.error||r.status}`;
+    if(r.ok)mediaQuoteCache[cacheKey]={label:box.textContent,at:Date.now()};
+  }catch(err){$('#videoPrice').textContent=`Price unavailable: ${err.message||err}`;}
+}
+for(const kind of ['image','video']){
+  $('#'+kind+'Model').addEventListener('change',()=>{$('#'+kind+'Other').hidden=$('#'+kind+'Model').value!=='other';if(kind==='video')adjustVideoControls();updateMediaPrice();});
+  $('#'+kind+'Other').addEventListener('input',()=>updateMediaPrice());
+}
+['imageAspect','imageResolution','videoDuration','videoResolution','videoAspect','videoAudio'].forEach(id=>$('#'+id).addEventListener('change',updateMediaPrice));
 function showVideoFile(url){
   const video = $('#visualPreview'), img = $('#visualImage'), frame = $('#visualFrame'), empty = $('#visualEmpty');
   stopVisualStream();
   if (frame){ frame.hidden = true; frame.removeAttribute('src'); }
   if (img) img.hidden = true; if (empty) empty.hidden = true;
-  if (video){ video.srcObject = null; video.src = url; video.controls = true; video.muted = false; video.hidden = false; video.setAttribute('data-active', 'file'); video.play().catch(() => {}); }
+  if (video){ video.srcObject = null; video.src = url; video.controls = true; video.muted = false; video.hidden = false; video.setAttribute('data-active', 'file'); video.load(); video.play().catch(() => setVisualStatus('Video ready · tap Play')); }
   setVisualStatus('Zuzu video'); setVisionBox(true); document.body.classList.add('vision-on');
 }
+async function showSavedMedia(url){
+  if(!/^\/uploads\/[A-Za-z0-9._% -]+$/i.test(url)) return;
+  showView('chat');
+  if(/\.(mp4|webm|ogg)$/i.test(url)){showVideoFile(url);return;}
+  const r=await fetch(url,{headers:apiHeaders()});
+  if(!r.ok)throw new Error(`File unavailable (HTTP ${r.status})`);
+  showImageBlob(await r.blob(),'Zuzu image');
+}
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-show-upload]');
+  if(button)showSavedMedia(button.dataset.showUpload).catch(err=>showToast(String(err.message||err),'error'));
+});
 async function createImage(prompt){
   showToast('Creating your image…');
-  const r = await fetch('/api/media', {method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify({kind:'image', prompt})});
+  const r = await fetch('/api/media', {method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify({kind:'image', prompt,...mediaOptions('image')})});
   const data = await r.json(); if (!r.ok) throw new Error(data.error || 'Image failed');
   const blob = await (await fetch(data.url, {headers:apiHeaders()})).blob();
   showView('chat'); showImageBlob(blob, 'Zuzu image');
@@ -2993,7 +3560,14 @@ async function createImage(prompt){
   return data;
 }
 async function createVideo(prompt){
-  const r = await fetch('/api/media', {method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify({kind:'video', prompt})});
+  const options=mediaOptions('video'),file=$('#videoStartImage').files[0];
+  if(options.provider==='venice'&&options.model.includes('image-to-video')){
+    if(!file)throw new Error('Choose a starting image first');
+    const uploaded=await fetch('/api/upload',{method:'POST',headers:apiHeaders({'X-Filename':file.name,'Content-Type':file.type||'application/octet-stream'}),body:file});
+    const saved=await uploaded.json();if(!uploaded.ok)throw new Error(saved.error||'Image upload failed');
+    options.startImage=saved.url;
+  }
+  const r = await fetch('/api/media', {method:'POST', headers:apiHeaders({'content-type':'application/json'}), body:JSON.stringify({kind:'video', prompt,...options})});
   const data = await r.json(); if (!r.ok) throw new Error(data.error || 'Video failed');
   showToast('Video started — Zuzu will announce it when ready (1–5 min)');
   log('run','VIDEO', `started: ${prompt.slice(0, 80)}`); refreshMediaJobs();
@@ -3001,12 +3575,23 @@ async function createVideo(prompt){
 }
 async function refreshMediaJobs(){
   try{
-    const data = await (await fetch('/api/media/jobs', {headers:apiHeaders()})).json();
+    const response=await fetch('/api/media/jobs', {headers:apiHeaders(),cache:'no-store'});
+    if(!response.ok)return;
+    const data=await response.json();
     const box = $('#mediaJobs'); if (!box) return;
-    box.innerHTML = (data.jobs || []).slice(-5).reverse().map(j => `<div class="mk-row"><b>${esc(j.prompt.slice(0, 50))}</b><span>${esc(j.status)}</span>${j.url ? `<a href="${escapeAttr(j.url)}" target="_blank" rel="noopener">open</a>` : `<em>${esc(j.error || '')}</em>`}</div>`).join('');
+    const jobs=(data.jobs||[]).slice(-10).reverse();
+    box.innerHTML = jobs.map(j => `<div class="mk-row"><b>${esc(String(j.prompt||'Video').slice(0, 50))}</b><span>${esc(j.status)}</span>${j.url ? `<button type="button" data-show-upload="${escapeAttr(j.url)}">Show in Zuzu</button>` : `<em>${esc(j.error || '')}</em>`}</div>`).join('');
+    const ready=new Set(jobs.filter(j=>j.status==='done'&&j.url).map(j=>j.url));
+    if(knownVideoUrls){
+      const newest=jobs.find(j=>j.status==='done'&&j.url&&!knownVideoUrls.has(j.url));
+      if(newest && visualKind!=='camera' && visualKind!=='screen')showSavedMedia(newest.url).catch(()=>{});
+    }
+    knownVideoUrls=ready;
   }catch(_){}
 }
+let knownVideoUrls=null;
 refreshMediaJobs();
+setInterval(refreshMediaJobs,10000);
 
 // ══════════ live PC control: see the screen and every step while Hermes works ══════════
 const PC_INTENT_RE = /^\/(?:pc|computer)\b|\b(?:open|close|launch|run|click|tap|type|press|download|install|uninstall|move|rename|delete|control|navigate|switch to|minimi[sz]e|maximi[sz]e)\b.*\b(?:pc|computer|laptop|desktop|windows|chrome|edge|browser|file|folder|app|application|notepad|calculator|excel|word|powerpoint|outlook|teams|whatsapp|settings|explorer|spotify)\b|(?:افتح|اقفل|شغل|اضغط|اكتب|نزل|حمل|احذف|انقل|غير).*(?:الكمبيوتر|اللابتوب|الويندوز|كروم|إيدج|المتصفح|ملف|مجلد|برنامج)/i;

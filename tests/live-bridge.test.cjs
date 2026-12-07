@@ -59,7 +59,7 @@ test('page sends recovered results through Live only when user is not speaking, 
   const source=script.slice(script.indexOf('function deliverVoiceResults(){'),script.indexOf('setInterval(deliverVoiceResults'));
   const q=new VoiceResultQueue(storage()),sent=[];
   q.expect('r',chat);q.complete('r',{result:'real outcome'});
-  const ctx=vm.createContext({liveReady:true,liveWs:{readyState:1,send:x=>sent.push(JSON.parse(x))},
+  const ctx=vm.createContext({privateMode:false,liveReady:true,liveWs:{readyState:1,send:x=>sent.push(JSON.parse(x))},
     WebSocket:{OPEN:1},liveSpeaking:false,serverBusy:false,dispatchReserved:false,liveUserTurn:'still speaking',
     liveUserAudioAt:0,voiceResults:q,liveChat:chat});
   vm.runInContext(source,ctx);
@@ -77,6 +77,36 @@ test('page sends recovered results through Live only when user is not speaking, 
   assert.match(sent[0].clientContent.turns[0].parts[0].text,/real outcome/);
   assert.equal(ctx.dispatchReserved,true);
   assert.equal(q.items.length,1,'Sending alone must not acknowledge spoken delivery');
+});
+test('Hermes action acknowledges immediately and keeps its later result queued for the same call',async()=>{
+  const fs=require('node:fs'),vm=require('node:vm');
+  const script=fs.readFileSync(require('node:path').join(__dirname,'../ui/app.js'),'utf8');
+  const source=script.slice(script.indexOf('function executeLiveAction('),script.indexOf('async function runLiveAction('));
+  const q=new VoiceResultQueue(storage());let finish;
+  const ctx=vm.createContext({liveChat:chat,liveUserTurn:'Open Paint',voiceTurnSeq:1,
+    voiceResults:q,rid:()=> 'run-1',log:()=>{},resetSteps:()=>{},watchPc:()=>{},setState:()=>{},
+    runLiveAction:()=>new Promise(resolve=>finish=resolve)});
+  vm.runInContext(source,ctx);
+  const started=ctx.executeLiveAction('Open Paint');
+  assert.equal(started.status,'working');
+  assert.equal(started.run_id,'run-1');
+  assert.equal(ctx.serverBusy,true);
+  assert.equal(q.items[0].response,undefined,'The acknowledgement is not a fabricated result');
+  finish();
+});
+test('a completed action is announced after a later question in the same voice call',()=>{
+  const fs=require('node:fs'),vm=require('node:vm');
+  const script=fs.readFileSync(require('node:path').join(__dirname,'../ui/app.js'),'utf8');
+  const source=script.slice(script.indexOf('function deliverVoiceResults(){'),script.indexOf('setInterval(deliverVoiceResults'));
+  const q=new VoiceResultQueue(storage()),sent=[];
+  q.expect('run-1',chat,1);q.complete('run-1',{result:'Paint opened'});
+  const ctx=vm.createContext({privateMode:false,liveReady:true,liveWs:{readyState:1,send:x=>sent.push(JSON.parse(x))},
+    WebSocket:{OPEN:1},liveSpeaking:false,serverBusy:false,dispatchReserved:false,liveUserTurn:'',
+    liveUserAudioAt:0,voiceResults:q,liveChat:chat,voiceCallStartedAt:0,voiceTurnSeq:2,livePlaybackEndedAt:0});
+  vm.runInContext(source,ctx);
+  ctx.deliverVoiceResults();
+  assert.equal(sent.length,1);
+  assert.match(sent[0].clientContent.turns[0].parts[0].text,/Paint opened/);
 });
 test('Live connection failure preserves selected engine instead of silently changing voice',()=>{
   const fs=require('node:fs'),vm=require('node:vm');

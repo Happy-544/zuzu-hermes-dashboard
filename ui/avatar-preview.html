@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zuzu portrait preview</title><style>
+body{margin:0;padding:28px;background:#090a0d;color:#f1e8df;font:15px system-ui}
+h1{font-size:22px;margin:0 0 20px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+article{border:1px solid #514134;border-radius:16px;padding:12px;background:#101115;text-align:center}
+canvas{display:block;width:100%;height:auto;aspect-ratio:1;background:#08090d;border-radius:50%}
+h2{font-size:16px;margin:8px 0 2px}small{color:#b3aaa1}.controls{margin:18px 0}.controls button{padding:9px 14px;margin-right:8px;border:1px solid #866946;border-radius:99px;background:#191510;color:#f1d7ad}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style><h1>Four point-cloud portraits</h1><div class="grid">
+<article><canvas id="avatarCanvas" width="520" height="520"></canvas><h2>Zuzu</h2><small>Aoede · long hair · beauty mark</small></article>
+<article><canvas id="mira" width="520" height="520"></canvas><h2>Mira</h2><small>Zephyr · bob hair</small></article>
+<article><canvas id="adam" width="520" height="520"></canvas><h2>Adam</h2><small>Charon · short hair</small></article>
+<article><canvas id="rami" width="520" height="520"></canvas><h2>Rami</h2><small>Puck · curly hair</small></article>
+</div><script src="avatar.js"></script><script>for(const id of ['mira','adam','rami'])ZuzuAvatar.thumbnail(document.getElementById(id),id)</script></html>
