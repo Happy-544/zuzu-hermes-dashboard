@@ -78,6 +78,35 @@ def health():
         return {"connected": False, "pending": False, "detail": f"Hermes API unavailable: {type(exc).__name__}"}
 
 
+def model_options():
+    """Return the authenticated model catalogue exposed by Hermes.
+
+    The dashboard uses this as an optional live catalogue.  Older Hermes
+    gateways only expose ``/v1/models`` (rather than a provider catalogue), so
+    normalize that response instead of letting the settings page fail when the
+    endpoint is absent or temporarily unavailable.
+    """
+    try:
+        with _request("/v1/models", timeout=4) as response:
+            payload = json.load(response)
+        models = payload.get("data", []) if isinstance(payload, dict) else []
+        grouped = {}
+        for item in models if isinstance(models, list) else []:
+            if not isinstance(item, dict):
+                continue
+            model_id = str(item.get("id") or "").strip()
+            if not model_id:
+                continue
+            slug = str(item.get("provider") or item.get("owned_by") or "hermes").strip().lower()
+            entry = grouped.setdefault(slug, {"slug": slug, "name": slug.replace("-", " ").title(),
+                                               "models": [], "authenticated": True, "source": "hermes"})
+            if model_id not in entry["models"]:
+                entry["models"].append(model_id)
+        return {"providers": list(grouped.values())}
+    except (OSError, ValueError, RuntimeError, KeyError):
+        return {"providers": []}
+
+
 def toolsets():
     try:
         with _request("/v1/toolsets", timeout=4) as response:
